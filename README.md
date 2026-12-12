@@ -1,0 +1,298 @@
+<p align="center"><img src="brand/icon.svg" width="96" alt="Pingset icon"></p>
+
+<h1 align="center">Pingset</h1>
+
+<p align="center"><b>Your private line, hosted at home.</b></p>
+
+<p align="center">Self-hosted messaging, WebRTC voice and video calls, files, custom stickers, and local AI/MCP in one Docker container.<br>
+No cloud, no telemetry, no open ports.</p>
+
+<p align="center">
+  <a href="https://openvibes.github.io/pingset/"><b>Website</b></a> ·
+  <a href="https://github.com/OpenVibes/pingset/releases/latest">Download</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#clients">Clients</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#security-and-privacy">Security &amp; privacy</a> ·
+  <a href="#development">Development</a>
+</p>
+
+<p align="center">
+  <img src="docs/shots/ipad-chat.png" width="720" alt="Pingset on iPad in split view showing the chat list on the left and the Weekend trip group chat on the right with a pinned message, a shared PDF, emoji reactions, and a cabin photo">
+</p>
+
+Messaging and calls do not need a third-party server in the middle. You run one small FastAPI and SQLite container on your own machine, connect over your LAN or private VPN (such as Tailscale or WireGuard), and keep every message, voice note, PDF, sticker pack, and call signal on a disk you control. Part of the OpenVibes Server Kit.
+
+## Features
+
+**Chats**
+
+- **Direct and group conversations.** One-to-one threads and multi-member groups with admin and member roles, live online presence, typing indicators, and read receipts (each of presence, typing, and read receipts can be turned off in settings).
+- **Full message controls.** Threaded replies, emoji reactions, edits, forwarding, pinning, starring, delete for me or everyone, and per-chat disappearing message timers (off, 1 h, 24 h, 7 d, or 90 d).
+- **Fast triage and search.** Pin, mute, archive, mark unread, clear chat history, block contacts, and run full-text search across messages, chats, and shared files.
+
+**Voice and video calls**
+
+- **1:1 and group WebRTC calls.** Peer-to-peer voice and video calls with real-time offer, answer, ICE, and media-state signaling over `/api/v1/ws`, interoperating across web, Mac, Android, iPhone, and iPad.
+- **Call controls and history.** Ringing alerts, accept voice or video, decline, mute, camera toggle, camera switch, speaker toggle, participant tiles for groups, and a searchable call log.
+
+**Files, PDFs, and storage**
+
+- **Photos, videos, voice notes, and documents.** Drag-and-drop or attach files up to `PINGSET_MAX_UPLOAD_MB` (default `100` MB) with inline image/video previews, audio playback, and built-in PDF viewing.
+- **Signed, expiring media links.** Every upload streams through an HMAC-signed URL with safe `Content-Type` / `Content-Disposition` headers and SVG script/external-link sanitization.
+- **Storage manager.** Inspect total disk usage on your server broken down by category (photos, videos, voice notes, PDFs, files, stickers), by chat, and by largest files with one-tap delete.
+
+**Stickers**
+
+- **Built-in and custom packs.** Ships with built-in packs (`Everyday` and `Signals`) on first launch; create your own packs and upload PNG, WebP, or sanitized SVG stickers with labels and emoji tags.
+
+**Local AI and MCP**
+
+- **Optional local thread summaries.** Point `PINGSET_OLLAMA_URL` at a local Ollama instance (`http://127.0.0.1:11434`) to summarize busy chats on demand without sending messages off your machine.
+- **Built-in MCP server at `/mcp`.** Streamable HTTP endpoint authenticated with scoped `psk_` API keys (`read` or `full`). Exposes 9 tools (`list_chats`, `read_messages`, `search_messages`, `send_message`, `list_contacts`, `list_calls`, `get_storage_stats`, `get_activity_log`, `undo_agent_action`).
+- **Undoable agent audit log.** Every agent action is recorded with actor and source under **Settings → AI access & MCP** and can be undone in one click.
+
+**Accounts and administration**
+
+- **Owner, admin, and member roles.** The first account registered on a fresh server becomes the owner; open registration then closes automatically unless enabled.
+- **Invite codes.** Create single-use, multi-use, or expiring invite codes under **Settings → Admin**, or toggle open registration when needed.
+- **Session and key revocation.** Sign out everywhere (`POST /api/v1/auth/logout-all`) or change your password to invalidate all active sessions, API keys, and previously signed media links.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/shots/android-call.png" width="260" alt="Group WebRTC call on Android showing participant tiles for Sara Okafor and Leo Park with mute, camera, flip, speaker, and hang-up controls"><br>
+      <sub>Group WebRTC call on Android</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/shots/android-stickers.png" width="260" alt="Built-in Everyday and Signals sticker packs on Android with a button to create a new pack"><br>
+      <sub>Built-in and custom sticker packs</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/shots/android-storage.png" width="260" alt="Storage and data breakdown on Android showing usage by file category, by chat, and largest files"><br>
+      <sub>Per-chat storage and file manager</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/shots/iphone-ai.png" width="260" alt="AI access and MCP settings on iPhone for creating read-only or full API keys and reviewing agent activity"><br>
+      <sub>AI access, scoped MCP keys, and audit log</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>Screenshots show a throwaway demo server (`scripts/demo-server.sh`) with made-up people and chats.</sub>
+
+## Quick start
+
+You need Docker with Compose v2.
+
+1. Clone the repository:
+
+```bash
+git clone https://github.com/OpenVibes/pingset.git
+```
+
+2. Enter the server directory and copy the example config:
+
+```bash
+cd pingset/server && cp .env.example .env
+```
+
+3. Build and start the container:
+
+```bash
+docker compose up -d --build
+```
+
+4. Open `http://<server>:8850` (for example `http://100.64.0.1:8850` or `http://my-server:8850`) in your browser. Register the first account — it automatically becomes the server owner and closes public sign-ups. To add family or teammates, open **Settings → Admin** and generate an invite code.
+
+If you prefer to start from a standalone `compose.yml`, the server container uses host networking (so it can reach local Ollama on `127.0.0.1:11434`) and a named volume for `/data`:
+
+```yaml
+name: pingset
+services:
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    image: pingset-api
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - path: server/.env
+        required: false
+    volumes:
+      - data:/data
+volumes:
+  data:
+```
+
+## Clients
+
+Every client talks to the same frozen `/api/v1` contract ([`CONTRACT.md`](CONTRACT.md)) and asks for your server address on first launch — no host is baked into any build.
+
+| Platform | How to get it | Details |
+|---|---|---|
+| **Web** | Built into the server (`http://<server>:8850/app/`) | Vanilla ES modules with no build step; full chat, WebRTC calls, files, stickers, storage manager, MCP keys, and admin UI |
+| **Android** | [Download `Pingset-android.apk`](https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-android.apk) | Native Kotlin + Jetpack Compose (`com.openvibes.pingset`, Android 10+ / minSdk 29). Includes a "Stay connected" foreground service for message and call notifications without a cloud push relay |
+| **macOS** | [Download `Pingset-mac.dmg`](https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-mac.dmg) | Native SwiftUI `WKWebView` shell for Apple Silicon and Intel (macOS 14+) with camera/mic call permissions and native file panels. Ad-hoc signed: **right-click → Open** on first launch |
+| **iPhone & iPad** | Build from source with Xcode (`ios/build.sh`) | Native SwiftUI universal app (`com.openvibes.pingset`, iOS 18+): bottom tabs on iPhone, split view on iPad. No App Store build yet. Uses local notifications while active or briefly in the background (no push relay) |
+
+## Settings
+
+Edit `server/.env` (from [`server/.env.example`](server/.env.example)) and restart with `docker compose up -d`.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PINGSET_BIND` | `0.0.0.0` | Interface the server binds to inside the container |
+| `PINGSET_PORT` | `8850` | HTTP, WebSocket (`/api/v1/ws`), and MCP (`/mcp`) port |
+| `PINGSET_DATA` | `/data` | Directory for `pingset.db`, `secret.key`, uploaded media, and stickers |
+| `PINGSET_OPEN_REGISTRATION` | `false` | Set to `true` to allow sign-ups without an invite code after the owner exists |
+| `PINGSET_MAX_UPLOAD_MB` | `100` | Maximum single upload size in megabytes |
+| `PINGSET_OLLAMA_URL` | *(unset)* | Optional local Ollama base URL (for example `http://127.0.0.1:11434`) for chat summaries |
+| `PINGSET_OLLAMA_MODEL` | `qwen2.5:7b` | Ollama model name used when `PINGSET_OLLAMA_URL` is set |
+| `PINGSET_ICE_SERVERS` | `stun:stun.l.google.com:19302` | Optional JSON array or comma-separated list of STUN/TURN ICE servers for WebRTC |
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph Clients["Clients (Private Network)"]
+    Web["Web App (/app/)"]
+    Mac["macOS App"]
+    Android["Android App"]
+    iOS["iPhone & iPad App"]
+    Agent["AI Agent (MCP)"]
+  end
+
+  subgraph Server["Pingset Server (:8850)"]
+    API["FastAPI REST API<br/>/api/v1/*"]
+    WS["WebSocket Hub<br/>/api/v1/ws"]
+    MCP["Streamable HTTP MCP<br/>/mcp"]
+    DB[("SQLite<br/>pingset.db")]
+    Disk[("Local Disk<br/>media & stickers")]
+  end
+
+  Ollama["Local Ollama<br/>127.0.0.1:11434"]
+
+  Web & Mac & Android & iOS -->|HTTP + pss_ token| API
+  Web & Mac & Android & iOS -->|Realtime + WebRTC signaling| WS
+  Web <-.->|Peer-to-peer WebRTC| Android
+  Agent -->|Bearer psk_ key| MCP
+  API & WS & MCP --> DB
+  API --> Disk
+  API -.->|Optional summarize| Ollama
+```
+
+1. **One server process.** FastAPI serves the landing page (`/`), the web app (`/app/`), health (`/api/v1/health`), REST endpoints (`/api/v1/*`), the WebSocket hub (`/api/v1/ws`), and Streamable HTTP MCP (`/mcp`) on port `8850`.
+2. **State on disk.** Messages, accounts, call records, invite codes, and audit logs live in a single SQLite database (`pingset.db`); uploaded files and stickers live alongside it under `PINGSET_DATA`.
+3. **Peer-to-peer calls.** Call state and SDP/ICE messages relay over `/api/v1/ws`; audio and video flow directly between participants over WebRTC.
+4. **Optional local AI.** Chat summarization is disabled unless you set `PINGSET_OLLAMA_URL`. MCP agents authenticate with `psk_` keys and every write is logged so you can undo it.
+
+## Security and privacy
+
+- **Plain HTTP on a private network.** Pingset serves plain HTTP on port `8850` and is meant to run behind a private network such as **Tailscale** or **WireGuard**, not exposed to the open internet. Firewall port `8850` to your tailnet or LAN. If you need HTTPS (note that browsers require HTTPS or `localhost` for WebRTC camera and microphone access), put it behind `tailscale serve` or a TLS reverse proxy.
+- **Password and token hashing.** Passwords are hashed with `scrypt`. Session tokens (`pss_`, 30-day sliding) and API keys (`psk_`, `read` or `full` scope) are stored only as SHA-256 hashes and shown once at creation.
+- **Signed expiring media.** Uploaded files and attachments are served via HMAC-signed URLs with an expiration timestamp. Changing your password rotates the signing salt and immediately invalidates old media links and other sessions.
+- **Upload checks.** Filenames are sanitized, uploads are capped at `PINGSET_MAX_UPLOAD_MB`, and SVG uploads are scrubbed of scripts and external links.
+- **No cloud middlemen.** There is no telemetry, no analytics, and no Google or Apple push relay. The only default external address is a public STUN server (`stun:stun.l.google.com:19302`) for WebRTC NAT traversal, which you can override via `PINGSET_ICE_SERVERS`.
+
+## Development
+
+The web app (`pingset/web/`) and landing site (`site/`) are plain HTML, CSS, and ES modules with no build step.
+
+### Server tests and local run
+
+```bash
+python3 -m venv .venv
+```
+
+```bash
+.venv/bin/pip install -e ".[dev]"
+```
+
+```bash
+.venv/bin/pytest -q
+```
+
+Run a throwaway demo server seeded with made-up people and chats on `127.0.0.1:8851` (sign in with `maya@example.com` / `demo-pass-123`; temp data is deleted on exit):
+
+```bash
+scripts/demo-server.sh
+```
+
+Or run the server locally against a custom data directory:
+
+```bash
+PINGSET_DATA=/tmp/pingset-data .venv/bin/pingset serve --port 8850
+```
+
+### Native clients
+
+**Android** (JDK 21, Android SDK platform 36):
+
+```bash
+android/build.sh test
+```
+
+```bash
+android/build.sh debug
+```
+
+```bash
+android/build.sh release
+```
+
+Put your own signing key in `android/keystore/` before running `release` (never committed).
+
+**iPhone & iPad** (macOS with Xcode and [xcodegen](https://github.com/yonaskolb/XcodeGen); put your Apple team ID in `ios/.team` or `PINGSET_TEAM`):
+
+```bash
+ios/build.sh test
+```
+
+```bash
+ios/build.sh sim
+```
+
+```bash
+ios/build.sh run
+```
+
+**macOS** (macOS 14+ with Xcode Swift toolchain):
+
+```bash
+./macos/build.sh
+```
+
+Outputs `macos/dist/Pingset.app` and `macos/dist/Pingset-mac.dmg`.
+
+### Project layout
+
+```text
+pingset/
+├── pingset/          # FastAPI server, SQLite store, WebSocket hub, MCP server, web app (/app/)
+├── tests/            # Server API, auth, media, WebSocket, and MCP tests
+├── server/           # Dockerfile, docker-compose.yml, .env.example
+├── android/          # Native Kotlin + Jetpack Compose client (minSdk 29)
+├── ios/              # Native SwiftUI universal iPhone + iPad client (iOS 18+)
+├── macos/            # Native SwiftUI WKWebView Mac client (macOS 14+)
+├── scripts/          # Throwaway demo server and seed script (demo-server.sh)
+├── site/             # Static GitHub Pages landing site (no build step)
+├── brand/            # Source SVG icon (brand/icon.svg)
+├── docs/             # Native client spec (NATIVE-APPS.md) and README screenshots
+└── CONTRACT.md       # Frozen /api/v1 REST, WebSocket, and MCP contract
+```
+
+Further documentation:
+
+- [`CONTRACT.md`](CONTRACT.md) — frozen `/api/v1` REST, WebSocket, and MCP contract.
+- [`docs/NATIVE-APPS.md`](docs/NATIVE-APPS.md) — native Android and iOS/iPad architecture, WebRTC interop rules, and debug test hooks.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).
+
+Tailscale, WireGuard, Docker, Ollama, Android, Apple, iPhone, iPad, and macOS are trademarks of their respective owners. Pingset is an independent open-source project and is not affiliated with them.
