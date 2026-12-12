@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0E1114">
+  <title>Pingset — Your private line, hosted at home.</title>
+  <meta name="description" content="Self-hosted messaging, WebRTC voice and video calls, files, PDFs, voice notes, custom stickers, and local AI/MCP in one Docker container.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://openvibes.github.io/pingset/">
+  <meta property="og:title" content="Pingset — Your private line, hosted at home.">
+  <meta property="og:description" content="Direct chats, groups, WebRTC voice and video calls, files, custom stickers, and local AI/MCP on hardware you own.">
+  <meta property="og:image" content="https://openvibes.github.io/pingset/assets/shots/og-preview.png">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#" aria-label="Pingset home">
+        <img src="assets/icon.svg" width="30" height="30" alt="" aria-hidden="true">
+        <span class="brand-name">Pingset</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#screens">Screens</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#install">Install</a>
+      </nav>
+
+      <a class="nav-github" href="https://github.com/OpenVibes/pingset" target="_blank" rel="noopener">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+        </svg>
+        <span>GitHub</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero" aria-label="Introduction">
+      <canvas class="hero-canvas" id="hero-canvas" aria-hidden="true"></canvas>
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="pill">
+            <span class="live-dot" aria-hidden="true"></span>
+            Open source · self-hosted · v0.1.0
+          </p>
+
+          <h1>
+            Your private line,<br>
+            <span class="swap-wrap">
+              <span class="swap-word" id="swap-word" data-words="hosted at home.|on your own disk.|over your tailnet.|with zero cloud.">hosted at home.</span>
+            </span>
+          </h1>
+
+          <p class="lede">
+            Direct and group messaging, peer-to-peer WebRTC voice and video calls,
+            files, PDFs, voice notes, custom stickers, and local AI/MCP — running in one
+            Docker container on hardware you own.
+          </p>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-android.apk">
+              Android APK
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-mac.dmg">
+              Mac DMG
+            </a>
+            <a class="btn btn-ghost" href="#install">
+              Install a server <span aria-hidden="true">→</span>
+            </a>
+          </div>
+
+          <p class="hero-footnote">
+            Web app built in at <code>:8850/app/</code> · iPhone &amp; iPad build from source with Xcode (<code>ios/build.sh</code>).
+          </p>
+        </div>
+
+        <!-- Interactive Live Mock -->
+        <div class="mock-stage" id="mock-stage">
+          <div class="mock-window" id="mock-window" aria-label="Interactive Pingset demo">
+            <div class="mock-chrome">
+              <div class="chrome-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <div class="mock-tabs" role="tablist" aria-label="Live demo views">
+                <button class="mock-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="mock-panel-chats" id="mtab-chats" data-mode="chats">Chats</button>
+                <button class="mock-tab" type="button" role="tab" aria-selected="false" aria-controls="mock-panel-call" id="mtab-call" data-mode="call">Call</button>
+                <button class="mock-tab" type="button" role="tab" aria-selected="false" aria-controls="mock-panel-stickers" id="mtab-stickers" data-mode="stickers">Stickers</button>
+              </div>
+              <button class="demo-btn" type="button" id="demo-toggle" aria-pressed="false">Pause</button>
+            </div>
+
+            <!-- Panel: Chats -->
+            <div class="mock-panel is-active" id="mock-panel-chats" role="tabpanel" aria-labelledby="mtab-chats">
+              <aside class="mock-sidebar" aria-label="Demo chat list">
+                <div class="mock-search" aria-hidden="true">Search chats…</div>
+                <ul class="mock-threads">
+                  <li>
+                    <button type="button" class="thread-btn is-selected" data-thread="trip">
+                      <span class="av av-green">WT</span>
+                      <span class="t-meta">
+                        <strong>Weekend trip</strong>
+                        <small>Sara: The cabin photo</small>
+                      </span>
+                      <span class="t-badge">2</span>
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" class="thread-btn" data-thread="leo">
+                      <span class="av av-teal">LP</span>
+                      <span class="t-meta">
+                        <strong>Leo Park</strong>
+                        <small>Voice note · 0:24</small>
+                      </span>
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" class="thread-btn" data-thread="tom">
+                      <span class="av av-slate">TW</span>
+                      <span class="t-meta">
+                        <strong>Tom Weiss</strong>
+                        <small>Juno-style synth?</small>
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+              </aside>
+
+              <div class="mock-room">
+                <div class="room-head">
+                  <div>
+                    <strong id="room-title">Weekend trip</strong>
+                    <span class="room-sub" id="room-sub">4 members · 2 online</span>
+                  </div>
+                  <button type="button" class="room-call-btn" id="jump-call" title="Open WebRTC call preview">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92Z"/>
+                    </svg>
+                    <span>Call</span>
+                  </button>
+                </div>
+
+                <div class="pinned-bar" id="pinned-bar">
+                  <span class="pin-label">Pinned</span>
+                  <span id="pinned-text">Sara: I’ll bring the board games</span>
+                </div>
+
+                <div class="msg-stream" id="msg-stream" aria-live="polite"></div>
+
+                <div class="typing-line" id="typing-line" hidden>
+                  <span class="t-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                  <span id="typing-name">Sara is typing…</span>
+                </div>
+
+                <form class="mock-composer" id="mock-composer">
+                  <input type="text" id="mock-input" placeholder="Message Weekend trip…" autocomplete="off" aria-label="Send a demo message">
+                  <button type="submit" class="send-btn">Send</button>
+                </form>
+              </div>
+            </div>
+
+            <!-- Panel: Call -->
+            <div class="mock-panel" id="mock-panel-call" role="tabpanel" aria-labelledby="mtab-call" hidden>
+              <div class="call-view">
+                <div class="call-bar">
+                  <span class="call-chip">WebRTC peer-to-peer · Tailnet</span>
+                  <span class="call-clock" id="call-clock">01:29</span>
+                </div>
+                <div class="call-grid">
+                  <div class="call-card is-active">
+                    <span class="call-av av-green">SO</span>
+                    <strong>Sara Okafor</strong>
+                    <span class="call-wave" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+                  </div>
+                  <div class="call-card">
+                    <span class="call-av av-teal">LP</span>
+                    <strong>Leo Park</strong>
+                    <span class="call-role">Audio on</span>
+                  </div>
+                  <div class="call-card" id="call-self">
+                    <span class="call-av av-slate">MC</span>
+                    <strong>You</strong>
+                    <span class="call-role" id="self-state">Mic on · Cam on</span>
+                  </div>
+                </div>
+                <div class="call-actions">
+                  <button type="button" class="c-btn" id="btn-mute" aria-pressed="false">Mute</button>
+                  <button type="button" class="c-btn" id="btn-cam" aria-pressed="false">Camera off</button>
+                  <button type="button" class="c-btn c-end" id="btn-end">Back to chat</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel: Stickers -->
+            <div class="mock-panel" id="mock-panel-stickers" role="tabpanel" aria-labelledby="mtab-stickers" hidden>
+              <div class="stickers-view">
+                <div class="sv-col">
+                  <p class="sv-head">Built-in packs · tap to send</p>
+                  <div class="sv-grid">
+                    <button type="button" class="sv-item" data-sticker="[Sticker: Got It]"><span class="sv-badge av-teal">OK</span><small>Got It</small></button>
+                    <button type="button" class="sv-item" data-sticker="[Sticker: Ping]"><span class="sv-badge av-green">P·</span><small>Ping</small></button>
+                    <button type="button" class="sv-item" data-sticker="[Sticker: On My Way]"><span class="sv-badge av-blue">→</span><small>On My Way</small></button>
+                    <button type="button" class="sv-item" data-sticker="[Sticker: Shipped]"><span class="sv-badge av-amber">▲</span><small>Shipped</small></button>
+                    <button type="button" class="sv-item" data-sticker="[Sticker: Private]"><span class="sv-badge av-slate">●</span><small>Private</small></button>
+                    <button type="button" class="sv-item" data-sticker="[Sticker: Call Me]"><span class="sv-badge av-teal">☎</span><small>Call Me</small></button>
+                  </div>
+                </div>
+                <div class="sv-col">
+                  <p class="sv-head">Signed files on disk</p>
+                  <div class="sv-files">
+                    <div class="sv-file">
+                      <span class="ftag">PDF</span>
+                      <div><strong>trip-plan.pdf</strong><small>598 B · HMAC expiring link</small></div>
+                    </div>
+                    <div class="sv-file">
+                      <span class="ftag">WAV</span>
+                      <div><strong>voice-note.wav</strong><small>94 KB · Inline player</small></div>
+                    </div>
+                    <div class="sv-file">
+                      <span class="ftag">PNG</span>
+                      <div><strong>cabin.png</strong><small>5.4 KB · Per-chat quota</small></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Works with marquee -->
+    <section class="marquee-band" aria-label="Platforms and stack">
+      <div class="marquee-track">
+        <div class="marquee-group">
+          <span>Web App</span>
+          <span>Android · Compose</span>
+          <span>iPhone &amp; iPad · SwiftUI</span>
+          <span>macOS 14+</span>
+          <span>Docker Compose</span>
+          <span>FastAPI</span>
+          <span>SQLite</span>
+          <span>WebRTC Calls</span>
+          <span>Tailscale</span>
+          <span>WireGuard</span>
+          <span>Local Ollama</span>
+          <span>MCP (/mcp)</span>
+        </div>
+        <div class="marquee-group" aria-hidden="true">
+          <span>Web App</span>
+          <span>Android · Compose</span>
+          <span>iPhone &amp; iPad · SwiftUI</span>
+          <span>macOS 14+</span>
+          <span>Docker Compose</span>
+          <span>FastAPI</span>
+          <span>SQLite</span>
+          <span>WebRTC Calls</span>
+          <span>Tailscale</span>
+          <span>WireGuard</span>
+          <span>Local Ollama</span>
+          <span>MCP (/mcp)</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stats strip -->
+    <section class="stats-section" aria-label="Key numbers">
+      <div class="container stats-grid">
+        <div class="stat-item reveal">
+          <div class="stat-value"><span data-count="1">1</span></div>
+          <p class="stat-label">Docker container for API, WebSockets, web app, and MCP</p>
+        </div>
+        <div class="stat-item reveal">
+          <div class="stat-value"><span data-count="0">0</span></div>
+          <p class="stat-label">Messages, files, or prompts ever sent to a third-party cloud</p>
+        </div>
+        <div class="stat-item reveal">
+          <div class="stat-value"><span data-count="100">100</span><span class="stat-unit"> MB</span></div>
+          <p class="stat-label">Default file cap with HMAC-signed expiring media URLs</p>
+        </div>
+        <div class="stat-item reveal">
+          <div class="stat-value"><span data-count="9">9</span></div>
+          <p class="stat-label">Built-in MCP tools with scoped keys and one-click undo</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section" aria-label="Features">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="kicker">What you get</p>
+          <h2>Everything a private line needs. Nothing it doesn’t.</h2>
+          <p class="section-lede">Built for daily chats, calls, and files across your devices without renting a server or handing over your metadata.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card tilt-card reveal">
+            <div class="card-spotlight" aria-hidden="true"></div>
+            <div class="f-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>
+              </svg>
+            </div>
+            <h3>Direct and group chats</h3>
+            <p>Replies, emoji reactions, edits, pins, stars, disappearing timers, and full-text search. Presence, typing, and read receipts can each be turned off.</p>
+          </article>
+
+          <article class="feature-card tilt-card reveal">
+            <div class="card-spotlight" aria-hidden="true"></div>
+            <div class="f-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="2" y="6" width="14" height="12" rx="2"/>
+                <path d="m16 10 6-3v10l-6-3"/>
+              </svg>
+            </div>
+            <h3>WebRTC voice and video calls</h3>
+            <p>Peer-to-peer 1:1 and group calls signaled over <code>/api/v1/ws</code>. Interoperates across web, Mac, Android, iPhone, and iPad with ringing alerts and call logs.</p>
+          </article>
+
+          <article class="feature-card tilt-card reveal">
+            <div class="card-spotlight" aria-hidden="true"></div>
+            <div class="f-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/>
+                <path d="M14 2v6h6"/>
+                <path d="M8 13h8M8 17h5"/>
+              </svg>
+            </div>
+            <h3>Files, PDFs, voice notes, and storage</h3>
+            <p>Upload photos, videos, audio notes, and PDFs up to 100 MB through signed expiring links. Inspect disk usage by file type, by chat, or by largest file.</p>
+          </article>
+
+          <article class="feature-card tilt-card reveal">
+            <div class="card-spotlight" aria-hidden="true"></div>
+            <div class="f-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M8.5 14.5s1.3 2 3.5 2 3.5-2 3.5-2"/>
+                <path d="M9 9.5h.01M15 9.5h.01"/>
+              </svg>
+            </div>
+            <h3>Built-in and custom stickers</h3>
+            <p>Ships with Everyday and Signals packs ready on launch. Create your own packs from PNG, WebP, or sanitized SVG images with labels and emoji tags.</p>
+          </article>
+
+          <article class="feature-card tilt-card reveal">
+            <div class="card-spotlight" aria-hidden="true"></div>
+            <div class="f-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="4" y="4" width="16" height="16" rx="3"/>
+                <path d="M9 9h6v6H9z"/>
+                <path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/>
+              </svg>
+            </div>
+            <h3>Local AI summaries and MCP</h3>
+            <p>Optional thread summaries via local Ollama, plus a Streamable HTTP <code>/mcp</code> server authenticated with scoped <code>psk_</code> keys and an undoable audit log.</p>
+          </article>
+
+          <article class="feature-card tilt-card reveal">
+            <div class="card-spotlight" aria-hidden="true"></div>
+            <div class="f-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+                <path d="m9 12 2 2 4-4"/>
+              </svg>
+            </div>
+            <h3>Boring security, on purpose</h3>
+            <p>scrypt passwords, SHA-256 hashed <code>pss_</code> sessions, invite codes after the owner signs up, SVG sanitization, and sign-out-everywhere revocation.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Screens -->
+    <section id="screens" class="section section-band" aria-label="App screenshots">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="kicker">Screens</p>
+          <h2>Native in your pocket. Split-view on a tablet.</h2>
+          <p class="section-lede">Same flat teal interface across web, Mac, Android, iPhone, and iPad.</p>
+        </div>
+
+        <div class="screen-tabs" role="tablist" aria-label="Screenshot categories">
+          <button class="screen-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="spanel-chats" id="stab-chats" data-screen="chats">Chats</button>
+          <button class="screen-tab" type="button" role="tab" aria-selected="false" aria-controls="spanel-calls" id="stab-calls" data-screen="calls">Calls</button>
+          <button class="screen-tab" type="button" role="tab" aria-selected="false" aria-controls="spanel-media" id="stab-media" data-screen="media">Stickers &amp; storage</button>
+          <button class="screen-tab" type="button" role="tab" aria-selected="false" aria-controls="spanel-admin" id="stab-admin" data-screen="admin">AI, MCP &amp; admin</button>
+        </div>
+
+        <div class="screen-panel is-active" id="spanel-chats" role="tabpanel" aria-labelledby="stab-chats">
+          <div class="shot-layout shot-layout-mixed">
+            <figure class="device-frame tablet-frame">
+              <img src="assets/shots/ipad-chat.webp" width="1200" height="1600" loading="lazy" alt="Pingset on iPad in split view showing the chat list beside the Weekend trip group chat with a pinned message, shared PDF, emoji reactions, and photo">
+              <figcaption>iPad split-view: chat list beside the open room</figcaption>
+            </figure>
+            <div class="phone-pair">
+              <figure class="device-frame phone-frame">
+                <img src="assets/shots/android-chats.webp" width="560" height="1250" loading="lazy" alt="Pingset Android chat list with pinned Weekend trip group, online indicators, and unread count badges">
+                <figcaption>Android chats list</figcaption>
+              </figure>
+              <figure class="device-frame phone-frame">
+                <img src="assets/shots/android-chat.webp" width="560" height="1250" loading="lazy" alt="Pingset Android group conversation showing pinned banner, reactions, and shared photo">
+                <figcaption>Android group room</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+
+        <div class="screen-panel" id="spanel-calls" role="tabpanel" aria-labelledby="stab-calls" hidden>
+          <div class="shot-layout shot-layout-phones">
+            <figure class="device-frame phone-frame">
+              <img src="assets/shots/android-call.webp" width="560" height="1250" loading="lazy" alt="Pingset Android active group WebRTC call showing Sara Okafor and Leo Park tiles with mute, camera, flip, speaker, and hang-up controls">
+              <figcaption>Group WebRTC call on Android</figcaption>
+            </figure>
+            <figure class="device-frame phone-frame">
+              <img src="assets/shots/android-incoming.webp" width="560" height="1250" loading="lazy" alt="Pingset Android incoming video call alert from Sara Okafor with Decline, Voice only, and Video buttons">
+              <figcaption>Incoming video call screen</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <div class="screen-panel" id="spanel-media" role="tabpanel" aria-labelledby="stab-media" hidden>
+          <div class="shot-layout shot-layout-mixed">
+            <figure class="device-frame tablet-frame">
+              <img src="assets/shots/ipad-storage.webp" width="1200" height="1600" loading="lazy" alt="Pingset iPad storage manager breaking down server disk usage by category, by chat, and by largest files">
+              <figcaption>iPad storage breakdown by category and chat</figcaption>
+            </figure>
+            <div class="phone-pair">
+              <figure class="device-frame phone-frame">
+                <img src="assets/shots/android-stickers.webp" width="560" height="1250" loading="lazy" alt="Pingset Android stickers screen showing built-in Everyday and Signals packs and a New pack button">
+                <figcaption>Built-in &amp; custom stickers</figcaption>
+              </figure>
+              <figure class="device-frame phone-frame">
+                <img src="assets/shots/iphone-info.webp" width="560" height="1218" loading="lazy" alt="Pingset iPhone group info screen with Voice, Video, Search, AI summary, media, starred, pinned, and disappearing message timer">
+                <figcaption>iPhone group info &amp; timers</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+
+        <div class="screen-panel" id="spanel-admin" role="tabpanel" aria-labelledby="stab-admin" hidden>
+          <div class="shot-layout shot-layout-phones-3">
+            <figure class="device-frame phone-frame">
+              <img src="assets/shots/iphone-ai.webp" width="560" height="1218" loading="lazy" alt="Pingset iPhone AI access and MCP screen for creating scoped API keys and reviewing agent activity">
+              <figcaption>iPhone AI access &amp; MCP keys</figcaption>
+            </figure>
+            <figure class="device-frame phone-frame">
+              <img src="assets/shots/android-admin.webp" width="560" height="1250" loading="lazy" alt="Pingset Android Admin screen with open registration toggle, invite creation, and registered user list">
+              <figcaption>Android admin &amp; invite codes</figcaption>
+            </figure>
+            <figure class="device-frame phone-frame">
+              <img src="assets/shots/iphone-settings.webp" width="560" height="1218" loading="lazy" alt="Pingset iPhone settings screen with profile, appearance, privacy, storage, stickers, MCP, and server address">
+              <figcaption>iPhone settings &amp; server info</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <p class="screens-caption">
+          Screenshots show a throwaway demo server (<code>scripts/demo-server.sh</code>) with made-up people and chats.
+        </p>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section id="how-it-works" class="section" aria-label="How it works">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="kicker">How it works</p>
+          <h2>Three hops. None of them leave your network.</h2>
+          <p class="section-lede">One container handles auth, messages, signaling, and storage; audio and video travel straight between callers.</p>
+        </div>
+
+        <div class="arch-flow reveal">
+          <div class="arch-node">
+            <span class="node-step">01</span>
+            <h3>Your devices</h3>
+            <p>Web, Mac, Android, iPhone, iPad, or MCP agents sign in with a <code>pss_</code> session or <code>psk_</code> key.</p>
+          </div>
+
+          <div class="arch-wire" aria-hidden="true">
+            <svg viewBox="0 0 120 24" preserveAspectRatio="none">
+              <line x1="0" y1="12" x2="120" y2="12" class="wire-base"/>
+              <line x1="0" y1="12" x2="120" y2="12" class="wire-pulse"/>
+            </svg>
+          </div>
+
+          <div class="arch-node arch-node-core">
+            <span class="node-step">02</span>
+            <h3>Your server (:8850)</h3>
+            <p>FastAPI serves REST, WebSocket signaling, <code>/app/</code>, and <code>/mcp</code> on top of SQLite and local disk.</p>
+          </div>
+
+          <div class="arch-wire" aria-hidden="true">
+            <svg viewBox="0 0 120 24" preserveAspectRatio="none">
+              <line x1="0" y1="12" x2="120" y2="12" class="wire-base"/>
+              <line x1="0" y1="12" x2="120" y2="12" class="wire-pulse wire-pulse-delay"/>
+            </svg>
+          </div>
+
+          <div class="arch-node">
+            <span class="node-step">03</span>
+            <h3>Peer calls &amp; local AI</h3>
+            <p>WebRTC voice and video flow peer-to-peer; optional chat summaries talk only to <code>127.0.0.1:11434</code>.</p>
+          </div>
+        </div>
+
+        <div class="facts-grid">
+          <div class="fact-card reveal">
+            <h3>Private network first</h3>
+            <p>Serves plain HTTP on port <code>8850</code>, meant for a tailnet (Tailscale or WireGuard) or LAN — not the open internet. Use <code>tailscale serve</code> or a TLS proxy if you need HTTPS.</p>
+          </div>
+          <div class="fact-card reveal">
+            <h3>Locked after owner #1</h3>
+            <p>The first account becomes the owner and closes registration. Issue single-use, multi-use, or expiring invite codes from <strong>Settings → Admin</strong>.</p>
+          </div>
+          <div class="fact-card reveal">
+            <h3>Zero external services</h3>
+            <p>No cloud database, no analytics, and no Google or Apple push relays. Android stays reachable via its built-in "Stay connected" foreground service.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install & Clients -->
+    <section id="install" class="section section-band" aria-label="Install and downloads">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="kicker">Install</p>
+          <h2>Up in three commands.</h2>
+          <p class="section-lede">You need Docker with Compose v2. Data stays in a named Docker volume at <code>/data</code>.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card reveal">
+            <div class="step-top">
+              <span class="step-num">1</span>
+              <h3>Clone and copy config</h3>
+              <button type="button" class="copy-btn" data-copy="git clone https://github.com/OpenVibes/pingset&#10;cd pingset/server&#10;cp .env.example .env">Copy</button>
+            </div>
+            <pre><code>git clone https://github.com/OpenVibes/pingset
+cd pingset/server
+cp .env.example .env</code></pre>
+          </div>
+
+          <div class="step-card reveal">
+            <div class="step-top">
+              <span class="step-num">2</span>
+              <h3>Start with Docker Compose</h3>
+              <button type="button" class="copy-btn" data-copy="docker compose up -d --build">Copy</button>
+            </div>
+            <pre><code>docker compose up -d --build</code></pre>
+            <p class="step-note">Runs with <code>restart: unless-stopped</code> and host networking so optional local Ollama works on <code>127.0.0.1:11434</code>.</p>
+          </div>
+
+          <div class="step-card reveal">
+            <div class="step-top">
+              <span class="step-num">3</span>
+              <h3>Open and claim owner</h3>
+              <button type="button" class="copy-btn" data-copy="http://100.64.0.1:8850">Copy</button>
+            </div>
+            <pre><code># Open on your tailnet or LAN:
+http://&lt;server&gt;:8850</code></pre>
+            <p class="step-note">Register the first account to become owner, then generate invite codes under <strong>Settings → Admin</strong>.</p>
+          </div>
+        </div>
+
+        <div class="clients-head reveal">
+          <p class="kicker">Clients</p>
+          <h3>Connect from every screen you use.</h3>
+        </div>
+
+        <div class="clients-grid">
+          <article class="client-card reveal">
+            <span class="client-tag">Built in</span>
+            <h4>Web App</h4>
+            <p>Served directly at <code>http://&lt;server&gt;:8850/app/</code> with chats, WebRTC calls, files, stickers, storage, and admin.</p>
+            <a class="client-link" href="#install">Runs with server <span aria-hidden="true">↑</span></a>
+          </article>
+
+          <article class="client-card reveal">
+            <span class="client-tag">Android 10+</span>
+            <h4>Android APK</h4>
+            <p>Native Kotlin + Jetpack Compose client with WebRTC calls, PDF viewer, voice notes, and a "Stay connected" notification service.</p>
+            <a class="client-link" href="https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-android.apk">Download APK <span aria-hidden="true">→</span></a>
+          </article>
+
+          <article class="client-card reveal">
+            <span class="client-tag">macOS 14+</span>
+            <h4>Mac App</h4>
+            <p>SwiftUI shell for Apple Silicon &amp; Intel with camera/mic permissions and native file panels. Ad-hoc signed: right-click → Open.</p>
+            <a class="client-link" href="https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-mac.dmg">Download DMG <span aria-hidden="true">→</span></a>
+          </article>
+
+          <article class="client-card reveal">
+            <span class="client-tag">iOS 18+</span>
+            <h4>iPhone &amp; iPad</h4>
+            <p>Universal SwiftUI app (tabs on iPhone, split-view on iPad). No App Store build — build from source with Xcode via <code>ios/build.sh</code>.</p>
+            <a class="client-link" href="https://github.com/OpenVibes/pingset#clients" target="_blank" rel="noopener">Build from source <span aria-hidden="true">→</span></a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Final CTA -->
+    <section class="final-cta" aria-label="Get started">
+      <div class="container cta-inner reveal">
+        <h2>Keep your conversations on a disk you can touch.</h2>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-android.apk">Download Android APK</a>
+          <a class="btn btn-secondary" href="https://github.com/OpenVibes/pingset" target="_blank" rel="noopener">View on GitHub</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.svg" width="24" height="24" alt="" aria-hidden="true">
+        <div>
+          <p class="footer-title"><strong>Pingset</strong> · MIT licensed. Part of OpenVibes.</p>
+          <p class="footer-legal">Not affiliated with Tailscale, WireGuard, Docker, Ollama, Google, or Apple.</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/OpenVibes/pingset" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/OpenVibes/pingset/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/OpenVibes/pingset/blob/main/CONTRACT.md" target="_blank" rel="noopener">API Contract</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

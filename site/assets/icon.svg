@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="Pingset">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0E1114" stroke="#262E3A" stroke-width="2"/>
+  <!-- Geometric P stem and signal bowl -->
+  <path d="M21 48V18h13.5c6.904 0 12.5 5.373 12.5 12s-5.596 12-12.5 12H28v6h-7Zm7-13h6.2c3.203 0 5.8-2.239 5.8-5s-2.597-5-5.8-5H28v10Z" fill="#14B8A6"/>
+  <!-- Crisp signal pulse dot -->
+  <circle cx="46.5" cy="45.5" r="4.5" fill="#14B8A6"/>
+</svg>
