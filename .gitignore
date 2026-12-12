@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# OS & editor
+.DS_Store
+.idea/
+*.iml
+xcuserdata/
+
+# Build output
+build/
+dist/
+.gradle/
+.kotlin/
+DerivedData/
+macos/.build/
+macos/dist/
+ios/*.xcodeproj/
+
+# Server runtime & secrets
+server/.env
+server/data/
+server/uploads/
+
+# Signing & local client config
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+android/keystore/
+android/local.properties
+ios/.team
+
+# Superseded Flutter client
+mobile/

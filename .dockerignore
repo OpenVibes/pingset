@@ -1,0 +1,17 @@
+.git
+.venv
+.pytest_cache
+__pycache__
+macos
+mobile
+site
+brand
+server/.env
+server/data
+server/uploads
+*.dmg
+*.apk
+android
+ios
+docs
+scripts

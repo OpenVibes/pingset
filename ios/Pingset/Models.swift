@@ -1,0 +1,248 @@
+import Foundation
+
+// Types of the frozen Pingset contract (CONTRACT.md). Decoded with `.convertFromSnakeCase`;
+// every field the server might leave out or send as null has a default, so a newer server
+// that adds fields (or an older one that lacks some) never breaks decoding.
+
+protocol DefaultValue { associatedtype Value: Codable & Hashable; static var value: Value { get } }
+enum False: DefaultValue { static var value: Bool { false } }
+enum Blank: DefaultValue { static var value: String { "" } }
+enum Zero: DefaultValue { static var value: Int { 0 } }
+enum Empty<E: Codable & Hashable>: DefaultValue { static var value: [E] { [] } }
+
+@propertyWrapper struct D<T: DefaultValue>: Codable, Hashable {
+    var wrappedValue: T.Value
+    init(wrappedValue: T.Value = T.value) { self.wrappedValue = wrappedValue }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        wrappedValue = c.decodeNil() ? T.value : ((try? c.decode(T.Value.self)) ?? T.value)
+    }
+    func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(wrappedValue) }
+}
+
+extension KeyedDecodingContainer {
+    func decode<T>(_ type: D<T>.Type, forKey key: Key) throws -> D<T> { try decodeIfPresent(type, forKey: key) ?? D() }
+}
+
+struct User: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var email: String
+    @D<Blank> var displayName: String
+    @D<Blank> var role: String
+    @D<Blank> var about: String
+    @D<Blank> var status: String
+    var avatarUrl: String?
+    @D<False> var online: Bool
+    var lastSeen: String?
+    var createdAt: String?
+    @D<False> var isBlocked: Bool
+
+    var isAdmin: Bool { role == "owner" || role == "admin" }
+}
+
+struct Member: Codable, Hashable, Identifiable {
+    var userId: String
+    @D<Blank> var displayName: String
+    @D<Blank> var email: String
+    var avatarUrl: String?
+    @D<Blank> var role: String
+    @D<False> var online: Bool
+    var lastSeen: String?
+    var id: String { userId }
+}
+
+struct MediaRef: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var filename: String
+    @D<Blank> var mimeType: String
+    @D<Blank> var category: String
+    @D<Zero> var sizeBytes: Int
+    var width: Int?
+    var height: Int?
+    var durationMs: Int?
+    @D<Blank> var url: String
+    @D<Blank> var downloadUrl: String
+    var createdAt: String?
+}
+
+struct Sticker: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var packId: String
+    @D<Blank> var label: String
+    @D<Blank> var emoji: String
+    @D<Blank> var url: String
+}
+
+struct StickerPack: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var name: String
+    @D<False> var builtIn: Bool
+    @D<Empty<Sticker>> var stickers: [Sticker]
+}
+
+struct ReplyRef: Codable, Hashable {
+    var id: String
+    @D<Blank> var senderName: String
+    @D<Blank> var kind: String
+    @D<Blank> var body: String
+}
+
+struct Reaction: Codable, Hashable {
+    var emoji: String
+    @D<Empty<String>> var userIds: [String]
+}
+
+struct Message: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var chatId: String
+    @D<Blank> var senderId: String
+    @D<Blank> var senderName: String
+    var senderAvatarUrl: String?
+    @D<Blank> var kind: String
+    @D<Blank> var body: String
+    var media: MediaRef?
+    var sticker: Sticker?
+    var replyTo: ReplyRef?
+    @D<False> var forwarded: Bool
+    @D<Empty<Reaction>> var reactions: [Reaction]
+    @D<False> var pinned: Bool
+    @D<False> var starred: Bool
+    var editedAt: String?
+    @D<False> var deletedForAll: Bool
+    @D<Blank> var status: String
+    var expiresAt: String?
+    @D<Blank> var createdAt: String
+    /// Local only: sent by this device and not confirmed by the server yet.
+    @D<False> var pending: Bool
+    /// Local only: the send failed.
+    @D<False> var failed: Bool
+}
+
+struct Chat: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var type: String
+    @D<Blank> var name: String
+    @D<Blank> var description: String
+    var avatarUrl: String?
+    @D<False> var pinned: Bool
+    @D<False> var muted: Bool
+    @D<False> var archived: Bool
+    @D<Zero> var disappearingSeconds: Int
+    @D<Zero> var unreadCount: Int
+    var lastMessage: Message?
+    @D<Empty<Member>> var members: [Member]
+    var updatedAt: String?
+
+    var isGroup: Bool { type == "group" }
+    func other(_ me: String?) -> Member? { isGroup ? nil : members.first { $0.userId != me } }
+    func role(of user: String?) -> String { members.first { $0.userId == user }?.role ?? "" }
+}
+
+struct Call: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var chatId: String
+    @D<Blank> var chatName: String
+    @D<Blank> var callerId: String
+    @D<Blank> var callerName: String
+    @D<Blank> var callType: String
+    @D<Blank> var status: String
+    @D<Empty<String>> var participants: [String]
+    var startedAt: String?
+    var answeredAt: String?
+    var endedAt: String?
+    @D<Zero> var durationSeconds: Int
+
+    var isVideo: Bool { callType == "video" }
+    var isOver: Bool { ["ended", "declined", "missed"].contains(status) }
+}
+
+struct ApiKey: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var name: String
+    @D<Blank> var prefix: String
+    @D<Blank> var scope: String
+    var createdAt: String?
+    var lastUsedAt: String?
+}
+
+struct NewKey: Codable { var id: String; var key: String; var prefix: String?; var scope: String? }
+
+struct Activity: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var actor: String
+    @D<Blank> var via: String
+    @D<Blank> var action: String
+    @D<Blank> var targetType: String
+    @D<Blank> var targetId: String
+    @D<Blank> var summary: String
+    @D<False> var undoable: Bool
+    @D<False> var undone: Bool
+    var createdAt: String?
+}
+
+struct Invite: Codable, Hashable, Identifiable {
+    var code: String
+    var maxUses: Int?
+    var uses: Int?
+    var expiresAt: String?
+    var createdAt: String?
+    var id: String { code }
+}
+
+struct ChatUsage: Codable, Hashable, Identifiable {
+    var chatId: String
+    @D<Blank> var chatName: String
+    @D<Zero> var totalBytes: Int
+    @D<Zero> var fileCount: Int
+    var id: String { chatId }
+}
+
+struct Storage: Codable, Hashable {
+    @D<Zero> var totalBytes: Int
+    var byCategory: [String: Int]?
+    @D<Empty<ChatUsage>> var byChat: [ChatUsage]
+    @D<Empty<MediaRef>> var largestFiles: [MediaRef]
+}
+
+struct Health: Codable { var status: String?; var app: String?; var version: String?; var registrationOpen: Bool? }
+struct AuthStatus: Codable { var hasUsers: Bool; var registrationOpen: Bool; var inviteRequired: Bool }
+struct AuthResult: Codable { var token: String; var user: User }
+
+// Response envelopes.
+struct UserEnv: Codable { var user: User }
+struct UsersEnv: Codable { var users: [User] }
+struct ChatEnv: Codable { var chat: Chat }
+struct ChatsEnv: Codable { var chats: [Chat] }
+struct MessageEnv: Codable { var message: Message }
+struct MessagesEnv: Codable { var messages: [Message]; var hasMore: Bool? }
+struct MediaEnv: Codable { var media: MediaRef }
+struct PacksEnv: Codable { var packs: [StickerPack] }
+struct PackEnv: Codable { var pack: StickerPack }
+struct StickerEnv: Codable { var sticker: Sticker }
+struct CallEnv: Codable { var call: Call }
+struct CallsEnv: Codable { var calls: [Call] }
+struct KeysEnv: Codable { var keys: [ApiKey] }
+struct ActivityEnv: Codable { var items: [Activity] }
+struct InvitesEnv: Codable { var invites: [Invite] }
+struct ReactionsEnv: Codable { var reactions: [Reaction] }
+struct SearchEnv: Codable { var messages: [Message]?; var chats: [Chat]?; var files: [MediaRef]? }
+struct SummaryEnv: Codable { var summary: String?; var model: String?; var available: Bool? }
+struct PasswordEnv: Codable { var ok: Bool?; var token: String? }
+struct IceEnv: Codable { var iceServers: [IceServer]? }
+struct IceServer: Codable { var urls: IceUrls; var username: String?; var credential: String? }
+struct AdminSettingsEnv: Codable { var openRegistration: Bool? }
+struct Ok: Codable { var ok: Bool? }
+
+/// `urls` is a string or a list of strings in RTCIceServer JSON.
+enum IceUrls: Codable {
+    case one(String), many([String])
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let s = try? c.decode(String.self) { self = .one(s) } else { self = .many(try c.decode([String].self)) }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self { case .one(let s): try c.encode(s); case .many(let a): try c.encode(a) }
+    }
+    var list: [String] { switch self { case .one(let s): [s]; case .many(let a): a } }
+}

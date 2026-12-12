@@ -1,0 +1,19 @@
+# Pingset server. Settings go in server/.env (copy .env.example).
+name: pingset
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: pingset-api
+    restart: unless-stopped
+    # Host networking so the server can reach local Ollama on 127.0.0.1:11434 if enabled.
+    # Listens on PINGSET_BIND:PINGSET_PORT (0.0.0.0:8850 by default); firewall it to your tailnet.
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data
+volumes:
+  data:

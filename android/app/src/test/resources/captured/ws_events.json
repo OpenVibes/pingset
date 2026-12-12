@@ -1,0 +1,274 @@
+[
+ {
+  "type": "presence",
+  "user_id": "usr_49ee8aa0c630468cbf1dfebade26a04e",
+  "online": true,
+  "last_seen": "2026-12-12T20:37:23.322216Z"
+ },
+ {
+  "type": "typing",
+  "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+  "user_id": "usr_49ee8aa0c630468cbf1dfebade26a04e",
+  "display_name": "Leo Park",
+  "is_typing": true
+ },
+ {
+  "type": "message.new",
+  "message": {
+   "id": "msg_7be58d0bcebe45ee8645b4c47961bf3a",
+   "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+   "sender_id": "usr_49ee8aa0c630468cbf1dfebade26a04e",
+   "sender_name": "Leo Park",
+   "sender_avatar_url": null,
+   "kind": "text",
+   "body": "Rich message https://example.com/x",
+   "media": null,
+   "sticker": null,
+   "reply_to": null,
+   "forwarded": false,
+   "reactions": [],
+   "pinned": false,
+   "starred": false,
+   "edited_at": null,
+   "deleted_for_all": false,
+   "status": "delivered",
+   "expires_at": null,
+   "created_at": "2026-12-12T20:37:23.628982Z"
+  }
+ },
+ {
+  "type": "message.new",
+  "message": {
+   "id": "msg_9e6a367c25f94a98a3760e0228859794",
+   "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+   "sender_id": "usr_050f3703dba84d32a4efaf356b8f6fb9",
+   "sender_name": "Maya Chen",
+   "sender_avatar_url": null,
+   "kind": "text",
+   "body": "Replying to you",
+   "media": null,
+   "sticker": null,
+   "reply_to": {
+    "id": "msg_7be58d0bcebe45ee8645b4c47961bf3a",
+    "sender_name": "Leo Park",
+    "kind": "text",
+    "body": "Rich message https://example.com/x"
+   },
+   "forwarded": false,
+   "reactions": [],
+   "pinned": false,
+   "starred": false,
+   "edited_at": null,
+   "deleted_for_all": false,
+   "status": "delivered",
+   "expires_at": null,
+   "created_at": "2026-12-12T20:37:23.639865Z"
+  }
+ },
+ {
+  "type": "message.reaction",
+  "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+  "message_id": "msg_7be58d0bcebe45ee8645b4c47961bf3a",
+  "reactions": [
+   {
+    "emoji": "\ud83d\udc4d",
+    "user_ids": [
+     "usr_050f3703dba84d32a4efaf356b8f6fb9"
+    ]
+   }
+  ]
+ },
+ {
+  "type": "message.update",
+  "message": {
+   "id": "msg_9e6a367c25f94a98a3760e0228859794",
+   "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+   "sender_id": "usr_050f3703dba84d32a4efaf356b8f6fb9",
+   "sender_name": "Maya Chen",
+   "sender_avatar_url": null,
+   "kind": "text",
+   "body": "Replying to you",
+   "media": null,
+   "sticker": null,
+   "reply_to": {
+    "id": "msg_7be58d0bcebe45ee8645b4c47961bf3a",
+    "sender_name": "Leo Park",
+    "kind": "text",
+    "body": "Rich message https://example.com/x"
+   },
+   "forwarded": false,
+   "reactions": [],
+   "pinned": true,
+   "starred": false,
+   "edited_at": null,
+   "deleted_for_all": false,
+   "status": "delivered",
+   "expires_at": null,
+   "created_at": "2026-12-12T20:37:23.639865Z"
+  }
+ },
+ {
+  "type": "message.update",
+  "message": {
+   "id": "msg_9e6a367c25f94a98a3760e0228859794",
+   "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+   "sender_id": "usr_050f3703dba84d32a4efaf356b8f6fb9",
+   "sender_name": "Maya Chen",
+   "sender_avatar_url": null,
+   "kind": "text",
+   "body": "Replying to you (edited)",
+   "media": null,
+   "sticker": null,
+   "reply_to": {
+    "id": "msg_7be58d0bcebe45ee8645b4c47961bf3a",
+    "sender_name": "Leo Park",
+    "kind": "text",
+    "body": "Rich message https://example.com/x"
+   },
+   "forwarded": false,
+   "reactions": [],
+   "pinned": true,
+   "starred": true,
+   "edited_at": "2026-12-12T20:37:23.667279Z",
+   "deleted_for_all": false,
+   "status": "delivered",
+   "expires_at": null,
+   "created_at": "2026-12-12T20:37:23.639865Z"
+  }
+ },
+ {
+  "type": "message.new",
+  "message": {
+   "id": "msg_fe4b677d700844eba68a61c827eeb11e",
+   "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+   "sender_id": "usr_050f3703dba84d32a4efaf356b8f6fb9",
+   "sender_name": "Maya Chen",
+   "sender_avatar_url": null,
+   "kind": "sticker",
+   "body": "",
+   "media": null,
+   "sticker": {
+    "id": "stk_ev_check",
+    "pack_id": "pack_everyday",
+    "label": "Got It",
+    "emoji": "\u2705",
+    "url": "/api/v1/stickers/items/stk_ev_check/asset"
+   },
+   "reply_to": null,
+   "forwarded": false,
+   "reactions": [],
+   "pinned": false,
+   "starred": false,
+   "edited_at": null,
+   "deleted_for_all": false,
+   "status": "delivered",
+   "expires_at": null,
+   "created_at": "2026-12-12T20:37:23.678461Z"
+  }
+ },
+ {
+  "type": "message.new",
+  "message": {
+   "id": "msg_199476e09cac42a791f7b89e78af92fe",
+   "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+   "sender_id": "usr_050f3703dba84d32a4efaf356b8f6fb9",
+   "sender_name": "Maya Chen",
+   "sender_avatar_url": null,
+   "kind": "text",
+   "body": "Rich message https://example.com/x",
+   "media": null,
+   "sticker": null,
+   "reply_to": null,
+   "forwarded": true,
+   "reactions": [],
+   "pinned": false,
+   "starred": false,
+   "edited_at": null,
+   "deleted_for_all": false,
+   "status": "delivered",
+   "expires_at": null,
+   "created_at": "2026-12-12T20:37:23.692542Z"
+  }
+ },
+ {
+  "type": "chat.read",
+  "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+  "user_id": "usr_49ee8aa0c630468cbf1dfebade26a04e",
+  "up_to_message_id": "msg_199476e09cac42a791f7b89e78af92fe"
+ },
+ {
+  "type": "call.ring",
+  "call": {
+   "id": "cal_9474740891194c5282a420a5028278e7",
+   "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+   "chat_name": "Leo Park",
+   "caller_id": "usr_49ee8aa0c630468cbf1dfebade26a04e",
+   "caller_name": "Leo Park",
+   "call_type": "video",
+   "status": "ringing",
+   "participants": [
+    "usr_49ee8aa0c630468cbf1dfebade26a04e"
+   ],
+   "started_at": "2026-12-12T20:37:23.700239Z",
+   "answered_at": null,
+   "ended_at": null,
+   "duration_seconds": 0
+  }
+ },
+ {
+  "type": "call.signal",
+  "call_id": "cal_9474740891194c5282a420a5028278e7",
+  "from_user_id": "usr_49ee8aa0c630468cbf1dfebade26a04e",
+  "signal_type": "offer",
+  "payload": {
+   "type": "offer",
+   "sdp": "v=0\r\n"
+  }
+ },
+ {
+  "type": "call.update",
+  "call": {
+   "id": "cal_9474740891194c5282a420a5028278e7",
+   "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+   "chat_name": "Leo Park",
+   "caller_id": "usr_49ee8aa0c630468cbf1dfebade26a04e",
+   "caller_name": "Leo Park",
+   "call_type": "video",
+   "status": "active",
+   "participants": [
+    "usr_49ee8aa0c630468cbf1dfebade26a04e",
+    "usr_050f3703dba84d32a4efaf356b8f6fb9"
+   ],
+   "started_at": "2026-12-12T20:37:23.700239Z",
+   "answered_at": "2026-12-12T20:37:24.314699Z",
+   "ended_at": null,
+   "duration_seconds": 0
+  }
+ },
+ {
+  "type": "call.update",
+  "call": {
+   "id": "cal_9474740891194c5282a420a5028278e7",
+   "chat_id": "cht_19aa5e7384664c9a8f7be92977e2caa1",
+   "chat_name": "Leo Park",
+   "caller_id": "usr_49ee8aa0c630468cbf1dfebade26a04e",
+   "caller_name": "Leo Park",
+   "call_type": "video",
+   "status": "ended",
+   "participants": [
+    "usr_49ee8aa0c630468cbf1dfebade26a04e",
+    "usr_050f3703dba84d32a4efaf356b8f6fb9"
+   ],
+   "started_at": "2026-12-12T20:37:23.700239Z",
+   "answered_at": "2026-12-12T20:37:24.314699Z",
+   "ended_at": "2026-12-12T20:37:24.343205Z",
+   "duration_seconds": 0
+  }
+ },
+ {
+  "type": "presence",
+  "user_id": "usr_49ee8aa0c630468cbf1dfebade26a04e",
+  "online": false,
+  "last_seen": "2026-12-12T20:37:24.968608Z"
+ }
+]

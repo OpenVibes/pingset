@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-density="comfortable" data-font="md">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0E1114">
+  <title>Pingset — Your private line, hosted at home.</title>
+  <link rel="icon" type="image/svg+xml" href="/app/icon.svg">
+  <link rel="stylesheet" href="/app/styles.css">
+</head>
+<body>
+  <div id="auth-root" class="auth-root hidden" aria-label="Sign in"></div>
+  <div id="app-root" class="app-root hidden">
+    <header class="topbar" id="topbar"></header>
+    <main class="workspace" id="workspace"></main>
+  </div>
+  <div id="call-ring-root" class="call-ring-root" aria-live="assertive"></div>
+  <div id="call-overlay-root" class="call-overlay-root hidden" role="dialog" aria-label="Active call"></div>
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script type="module" src="/app/app.js"></script>
+</body>
+</html>

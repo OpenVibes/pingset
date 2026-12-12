@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pingset — Your private line, hosted at home.</title>
+  <link rel="icon" type="image/svg+xml" href="/app/icon.svg">
+  <style>
+    :root {
+      --bg: #0E1114;
+      --surface: #15191F;
+      --elevated: #1C222B;
+      --border: #262E3A;
+      --text: #E6EDF3;
+      --muted: #8B949E;
+      --accent: #14B8A6;
+      --accent-hover: #0D9488;
+      --accent-soft: rgba(20, 184, 166, 0.14);
+      --success: #22C55E;
+      --danger: #EF4444;
+      --warning: #F59E0B;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+    a { color: inherit; text-decoration: none; }
+    .shell {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 48px 24px 64px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 32px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      display: block;
+    }
+    .brand-name {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .brand-tag {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warning);
+      flex-shrink: 0;
+    }
+    .dot.ok { background: var(--success); }
+    .dot.err { background: var(--danger); }
+
+    .hero {
+      padding: 44px 0 36px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    .hero h1 {
+      font-size: clamp(28px, 4vw, 40px);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+    .hero p {
+      max-width: 600px;
+      font-size: 16px;
+      color: var(--muted);
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .btn:hover { background: var(--elevated); border-color: #364152; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #06211E;
+      font-weight: 600;
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .health-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .metric-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .metric-value {
+      font-size: 15px;
+      font-weight: 600;
+      font-family: var(--mono);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+      margin-bottom: 32px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .card-title {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-icon {
+      width: 16px;
+      height: 16px;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .card p {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .endpoints {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .endpoints h2 {
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .ep-list {
+      display: grid;
+      gap: 8px;
+    }
+    .ep-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .ep-row code {
+      font-family: var(--mono);
+      color: var(--accent);
+      font-size: 12.5px;
+    }
+    .ep-row span {
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+
+    footer {
+      margin-top: 36px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/app/icon.svg" alt="Pingset">
+        <div>
+          <div class="brand-name">Pingset</div>
+          <div class="brand-tag">OpenVibes Server Kit</div>
+        </div>
+      </div>
+      <div class="status-pill" id="health-pill" aria-live="polite">
+        <span class="dot" id="health-dot"></span>
+        <span id="health-text">Checking server…</span>
+      </div>
+    </header>
+
+    <section class="hero">
+      <h1>Your private line, hosted at home.</h1>
+      <p>
+        Self-hosted direct &amp; group messaging, peer-to-peer WebRTC voice and video calls,
+        inline PDF &amp; file sharing, voice notes, custom stickers, and local MCP access —
+        running entirely on your own server.
+      </p>
+      <div class="actions">
+        <a class="btn btn-primary" href="/app/">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Open Web App
+        </a>
+        <a class="btn" href="/api/docs">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          API Docs
+        </a>
+        <a class="btn" href="/mcp">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>
+          MCP Endpoint
+        </a>
+      </div>
+    </section>
+
+    <section class="health-card" aria-label="Server status">
+      <div>
+        <div class="metric-label">Status</div>
+        <div class="metric-value" id="m-status">—</div>
+      </div>
+      <div>
+        <div class="metric-label">Version</div>
+        <div class="metric-value" id="m-version">—</div>
+      </div>
+      <div>
+        <div class="metric-label">Accounts</div>
+        <div class="metric-value" id="m-users">—</div>
+      </div>
+      <div>
+        <div class="metric-label">Registration</div>
+        <div class="metric-value" id="m-reg">—</div>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <div class="card-title">
+          <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Realtime Messaging
+        </div>
+        <p>1:1 and group chats with replies, reactions, edits, pinned &amp; starred messages, disappearing timers, and read receipts.</p>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+          Voice &amp; Video Calls
+        </div>
+        <p>Direct and multi-party WebRTC calls with camera toggle, microphone mute, screen sharing, and call history.</p>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          Files, PDFs &amp; Stickers
+        </div>
+        <p>Signed media streaming, inline PDF previews, browser voice notes, custom sticker packs, and a built-in storage manager.</p>
+      </div>
+    </section>
+
+    <section class="endpoints">
+      <h2>Server Endpoints</h2>
+      <div class="ep-list">
+        <a class="ep-row" href="/app/">
+          <code>/app/</code>
+          <span>Pingset Web Application</span>
+        </a>
+        <a class="ep-row" href="/api/v1/health">
+          <code>/api/v1/health</code>
+          <span>JSON Health Check</span>
+        </a>
+        <a class="ep-row" href="/api/docs">
+          <code>/api/docs</code>
+          <span>OpenAPI Interactive Reference</span>
+        </a>
+        <a class="ep-row" href="/mcp">
+          <code>/mcp</code>
+          <span>Streamable HTTP MCP Server (Bearer psk_…)</span>
+        </a>
+      </div>
+    </section>
+
+    <footer>
+      <span>Pingset · com.openvibes.pingset</span>
+      <span>Your private line, hosted at home.</span>
+    </footer>
+  </main>
+
+  <script>
+    (async () => {
+      const dot = document.getElementById('health-dot');
+      const text = document.getElementById('health-text');
+      const mStatus = document.getElementById('m-status');
+      const mVersion = document.getElementById('m-version');
+      const mUsers = document.getElementById('m-users');
+      const mReg = document.getElementById('m-reg');
+      try {
+        const res = await fetch('/api/v1/health', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        dot.classList.add('ok');
+        text.textContent = 'Server Online';
+        mStatus.textContent = (data.status || 'ok').toUpperCase();
+        mVersion.textContent = 'v' + (data.version || '0.1.0');
+        mUsers.textContent = String(data.users ?? 0);
+        mReg.textContent = data.registration_open ? 'Open' : 'Invite Only';
+      } catch (err) {
+        dot.classList.add('err');
+        text.textContent = 'Server Unreachable';
+        mStatus.textContent = 'OFFLINE';
+      }
+    })();
+  </script>
+</body>
+</html>
