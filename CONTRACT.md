@@ -14,7 +14,7 @@
 - Public endpoints (no auth): `GET /`, `GET /app/*`, `GET /api/v1/health`, `GET /api/v1/auth/status`, `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/media/{media_id}` (requires valid HMAC `exp` + `sig`).
 
 ### Health & Auth Status
-- `GET /api/v1/health` → `{ "status": "ok", "app": "pingset", "version": "0.1.0", "users": int, "registration_open": bool }`
+- `GET /api/v1/health` → `{ "status": "ok", "app": "pingset", "version": "0.1.1", "users": int, "registration_open": bool }`
 - `GET /api/v1/auth/status` → `{ "has_users": bool, "registration_open": bool, "invite_required": bool }`
 
 ### Accounts (Email + Password only, scrypt)

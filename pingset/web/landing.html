@@ -365,7 +365,7 @@
         dot.classList.add('ok');
         text.textContent = 'Server Online';
         mStatus.textContent = (data.status || 'ok').toUpperCase();
-        mVersion.textContent = 'v' + (data.version || '0.1.0');
+        mVersion.textContent = 'v' + (data.version || '0.1.1');
         mUsers.textContent = String(data.users ?? 0);
         mReg.textContent = data.registration_open ? 'Open' : 'Invite Only';
       } catch (err) {

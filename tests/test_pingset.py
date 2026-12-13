@@ -79,7 +79,7 @@ def test_health_and_auth_lifecycle(client: TestClient):
     assert h.json() == {
         "status": "ok",
         "app": "pingset",
-        "version": "0.1.0",
+        "version": "0.1.1",
         "users": 0,
         "registration_open": False,
     }
