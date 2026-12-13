@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
@@ -20,7 +21,12 @@ class MainActivity : ComponentActivity() {
     private var startup by mutableStateOf<StartupIntent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // Every Pingset theme is dark, so the system bar icons must be light whatever the phone's own mode is.
+        // A bare enableEdgeToEdge() follows the system setting and draws dark icons on a light-mode phone.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         val store = (application as PingsetApp).store
         startup = readIntent(intent)

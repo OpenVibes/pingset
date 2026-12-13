@@ -807,6 +807,9 @@ def test_api_keys_mcp_and_activity_undo(client: TestClient):
     assert act["actor"] == "Assistant Bot"
     assert act["undoable"] is True
     assert act["undone"] is False
+    # The summary names the chat (the other person in a DM), not its id
+    assert act["summary"] == "Sent message in Bob: Sent via MCP"
+    assert cid not in act["summary"]
 
     # Undo via REST
     undo_resp = client.post(f"/api/v1/activity/{act['id']}/undo", headers=_auth(alice["token"]))

@@ -871,6 +871,10 @@ class PingsetService:
 
         if via in {"mcp", "api_key"}:
             preview = body[:80] if body else f"[{resolved_kind}]"
+            try:
+                chat_label = self.serialize_chat(chat_id, user_id)["name"] or chat_id
+            except HTTPException:
+                chat_label = chat_id
             self.db.log_activity(
                 user_id=user_id,
                 actor=actor or via,
@@ -878,7 +882,7 @@ class PingsetService:
                 action="send_message",
                 target_type="message",
                 target_id=msg_id,
-                summary=f"Sent message in chat {chat_id}: {preview}",
+                summary=f"Sent message in {chat_label}: {preview}",
                 undo_payload={"message_id": msg_id, "chat_id": chat_id},
                 undoable=True,
             )
