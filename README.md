@@ -18,6 +18,8 @@ No cloud, no telemetry, no open ports.</p>
   <a href="#development">Development</a>
 </p>
 
+<p align="center"><a href="https://github.com/OpenVibes/pingset/releases/latest/download/Pingset_demo.mp4">Watch the 62-second launch film (MP4)</a></p>
+
 <p align="center">
   <img src="docs/shots/ipad-chat.png" width="720" alt="Pingset on iPad in split view showing the chat list on the left and the Weekend trip group chat on the right with a pinned message, a shared PDF, emoji reactions, and a cabin photo">
 </p>

@@ -559,4 +559,29 @@
     );
     reveals.forEach((el) => io.observe(el));
   }
+
+  // ------------------------------------------------------------------
+  // 8. Launch film player overlay & fallback
+  // ------------------------------------------------------------------
+  const filmStage = document.getElementById("film-stage");
+  const filmVideo = document.getElementById("film-video");
+  const filmPlay = document.getElementById("film-play");
+  const filmFallback = document.getElementById("film-fallback");
+  if (filmStage && filmVideo && filmPlay) {
+    const showFallback = () => {
+      filmStage.classList.remove("is-playing");
+      if (filmFallback) filmFallback.hidden = false;
+    };
+    filmPlay.addEventListener("click", () => {
+      if (filmFallback) filmFallback.hidden = true;
+      const p = filmVideo.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => showFallback());
+      }
+    });
+    filmVideo.addEventListener("play", () => filmStage.classList.add("is-playing"));
+    filmVideo.addEventListener("ended", () => filmStage.classList.remove("is-playing"));
+    filmVideo.addEventListener("error", showFallback);
+    filmVideo.querySelector("source")?.addEventListener("error", showFallback);
+  }
 })();
