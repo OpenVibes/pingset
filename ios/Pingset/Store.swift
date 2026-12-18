@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import UserNotifications
 
-enum AppTab: Hashable { case chats, calls, contacts, settings }
+enum AppTab: Hashable { case chats, calls, agents, contacts, settings }
 enum Phase { case setup, login, main }
 
 struct TypingInfo: Hashable { var name: String; var until: Date }
@@ -26,6 +26,12 @@ final class Store {
     var users: [User] = []
     var callLog: [Call] = []
     var packs: [StickerPack] = []
+    /// Agents I own or may use (`GET /agents`), their live status, and open profiles.
+    var agents: [User] = []
+    var agentStatus: [String: AgentStatus] = [:]
+    var profiles: [String: AgentProfile] = [:]
+    /// Text to put in a chat's composer when it opens ("Change instructions").
+    var pendingDraft: [String: String] = [:]
     var socketStatus: Socket.Status = .closed
     var loadedChats = false
 
@@ -77,7 +83,8 @@ final class Store {
             async let b: Void = loadUsers()
             async let c: Void = loadPacks()
             async let d: Void = loadCalls()
-            _ = await (a, b, c, d)
+            async let e: Void = loadAgents()
+            _ = await (a, b, c, d, e)
             requestNotifications()
         } catch let e as ApiError where e.status == 401 {
             signedOut()
@@ -121,6 +128,7 @@ final class Store {
         Keychain.set("token", nil)
         me = nil
         chats = []; archived = []; messages = [:]; hasMore = [:]; users = []; callLog = []; typing = [:]
+        agents = []; agentStatus = [:]; profiles = [:]; pendingDraft = [:]
         selectedChat = nil; loadedChats = false; tab = .chats
         phase = server == nil ? .setup : .login
     }
@@ -144,6 +152,7 @@ final class Store {
 
     private func refreshAfterReconnect() async {
         await loadChats()
+        await loadAgents()
         if let id = visibleChat { await loadMessages(id) }
     }
 
@@ -161,6 +170,10 @@ final class Store {
 
     func loadUsers() async {
         if let u = try? await api.call("GET", "/users", as: UsersEnv.self) { users = u.users }
+    }
+
+    func loadAgents() async {
+        if let a = try? await api.call("GET", "/agents", as: AgentsEnv.self) { agents = a.agents.filter { !($0.agent?.disabled ?? false) } }
     }
 
     func loadPacks() async {
@@ -204,18 +217,117 @@ final class Store {
     }
 
     func online(_ c: Chat) -> Bool {
-        guard let o = c.other(myId) else { return false }
+        guard let o = c.other(myId), !isAgent(o.userId, member: o) else { return false }
         return user(o.userId)?.online ?? o.online
     }
 
     func subtitle(_ c: Chat) -> String {
         let t = typingNames(c.id)
         if !t.isEmpty { return c.isGroup ? "\(t.joined(separator: ", ")) typing…" : "typing…" }
-        if c.isGroup { return c.members.map { $0.userId == myId ? "You" : $0.displayName.split(separator: " ").first.map(String.init) ?? "" }.joined(separator: ", ") }
+        if c.isGroup {
+            let needs = c.members.filter { isAgent($0.userId, member: $0) }.compactMap { m -> String? in
+                guard let s = agentStatus[m.userId], s.chatId == c.id, s.state == "needs_you" else { return nil }
+                return "\(m.displayName): \(AgentStatus.text(s))"
+            }
+            if !needs.isEmpty { return needs.joined(separator: " · ") }
+            return c.members.map { $0.userId == myId ? "You" : $0.displayName.split(separator: " ").first.map(String.init) ?? "" }.joined(separator: ", ")
+        }
         guard let o = c.other(myId) else { return "" }
+        if isAgent(o.userId, member: o) { return working(in: c).isEmpty ? AgentStatus.text(status(of: o.userId)) : "Working" }
         let u = user(o.userId)
         if u?.online ?? o.online { return "online" }
         return Fmt.lastSeen(u?.lastSeen ?? o.lastSeen)
+    }
+
+    // MARK: Agents
+
+    func isAgent(_ userId: String, member: Member? = nil) -> Bool {
+        if member?.isAgent == true { return true }
+        return agents.contains { $0.id == userId } || user(userId)?.isAgent == true
+    }
+
+    func agentUser(_ id: String) -> User? { agents.first { $0.id == id } ?? user(id) }
+
+    func status(of agentId: String) -> AgentStatus? {
+        agentStatus[agentId] ?? agentUser(agentId)?.agent
+    }
+
+    /// The agent in a direct chat, if the other member is one.
+    func peerAgent(_ c: Chat) -> Member? {
+        guard let o = c.other(myId), isAgent(o.userId, member: o) else { return nil }
+        return o
+    }
+
+    /// Agents working in this chat right now (a direct chat's agent counts without a chat_id too).
+    func working(in c: Chat) -> [(member: Member, status: AgentStatus)] {
+        let peer = peerAgent(c)?.userId
+        return c.members.filter { isAgent($0.userId, member: $0) }.compactMap { m in
+            guard let s = status(of: m.userId), s.state == "working", s.chatId == c.id || (s.chatId == nil && peer == m.userId) else { return nil }
+            return (m, s)
+        }
+    }
+
+    func directChat(with userId: String) -> Chat? {
+        (chats + archived).first { !$0.isGroup && $0.members.contains { $0.userId == userId } && userId != myId }
+    }
+
+    /// Opens (or makes) my direct chat with the agent, optionally with text in the composer.
+    func openAgentChat(_ agentId: String, draft: String? = nil) async {
+        if let c = directChat(with: agentId) {
+            if let draft { pendingDraft[c.id] = draft }
+            tab = .chats
+            selectedChat = c.id
+            return
+        }
+        do {
+            let r: ChatEnv = try await api.call("POST", "/chats/direct", body: ["user_id": agentId])
+            upsertChat(r.chat)
+            if let draft { pendingDraft[r.chat.id] = draft }
+            tab = .chats
+            selectedChat = r.chat.id
+        } catch { flash(error) }
+    }
+
+    func loadProfile(_ agentId: String) async throws {
+        let env = try await api.json("GET", "/agents/\(agentId)/profile")
+        var p = AgentProfile.parse(env)
+        if let live = agentStatus[agentId] { p.status = live }
+        profiles[agentId] = p
+    }
+
+    /// stop | undo | new_conversation, sent with my direct chat with the agent when there is one.
+    @discardableResult
+    func agentAction(_ agentId: String, _ action: String, value: String? = nil, chatId: String? = nil, done: String) async -> Bool {
+        var body: [String: Any] = ["action": action]
+        if let value { body["value"] = value }
+        if let id = chatId ?? directChat(with: agentId)?.id { body["chat_id"] = id }
+        do {
+            try await api.ok("POST", "/agents/\(agentId)/action", body: body)
+            show(done)
+            return true
+        } catch { flash(error); return false }
+    }
+
+    /// Asks the agent, in my direct chat with it, to forget one fact.
+    func forget(_ agentId: String, _ fact: String) async -> Bool {
+        var chat = directChat(with: agentId)
+        if chat == nil {
+            chat = try? await api.call("POST", "/chats/direct", body: ["user_id": agentId], as: ChatEnv.self).chat
+            if let chat { upsertChat(chat) }
+        }
+        guard let chat else { show("Couldn't open the chat with this agent"); return false }
+        sendText(chat.id, "Forget this: \(fact)", reply: nil)
+        show("Asked the agent to forget it")
+        return true
+    }
+
+    func press(_ m: Message, _ buttonId: String) async {
+        do {
+            let r: MessageEnv = try await api.call("POST", "/messages/\(m.id)/press", body: ["button_id": buttonId])
+            mutateMessage(m.chatId, m.id) { $0 = r.message }
+        } catch let e as ApiError where e.status == 409 {
+            show("This card was already answered")
+        } catch { flash(error) }
     }
 
     func typingNames(_ chatId: String) -> [String] {
@@ -536,6 +648,12 @@ final class Store {
             calls.update(call)
         case "call.signal":
             calls.signal(e)
+        case "agent.status":
+            guard let u = e["user_id"] as? String else { return }
+            let s = AgentStatus(state: e["state"] as? String ?? "", line: e["line"] as? String ?? "",
+                                chatId: e["chat_id"] as? String, updatedAt: e["at"] as? String)
+            agentStatus[u] = s
+            if profiles[u] != nil { profiles[u]?.status = s; refreshProfile(u) }
         default: break
         }
     }
@@ -544,8 +662,21 @@ final class Store {
         typing[chatId] = typing[chatId]?.filter { $0.value.until > .now }
     }
 
+    /// Refetches an open profile (after a status change or a new message from the agent).
+    @ObservationIgnored private var profileRefresh: [String: Task<Void, Never>] = [:]
+    func refreshProfile(_ agentId: String) {
+        guard profiles[agentId] != nil else { return }
+        profileRefresh[agentId]?.cancel()
+        profileRefresh[agentId] = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, profiles[agentId] != nil else { return }
+            try? await loadProfile(agentId)
+        }
+    }
+
     private func receive(_ m: Message) {
         typing[m.chatId]?[m.senderId] = nil
+        if profiles[m.senderId] != nil { refreshProfile(m.senderId) }
         if var list = messages[m.chatId] {
             if let i = list.firstIndex(where: { $0.id == m.id }) { list[i] = m } else { list.append(m) }
             messages[m.chatId] = list

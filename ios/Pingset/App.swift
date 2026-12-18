@@ -93,6 +93,11 @@ struct Root: View {
         switch open {
         case "chats": store.tab = .chats
         case "calls": store.tab = .calls
+        case "agents": store.tab = .agents
+        case "agent:first", "agent-profile:first":
+            await store.loadAgents()
+            guard let a = store.agents.first else { store.tab = .agents; return }
+            if open == "agent:first" { await store.openAgentChat(a.id) } else { store.tab = .agents; Nav.shared.agentProfile = a.id }
         case "contacts": store.tab = .contacts
         case "settings": store.tab = .settings
         case "storage", "stickers", "ai", "admin", "profile", "appearance", "privacy":
@@ -121,11 +126,15 @@ final class Nav {
     var settings: [SettingsRoute] = []
     var newGroup = false
     var showInfo = false
+    /// The agent whose profile sheet is open.
+    var agentProfile: String?
 }
 
 struct MainTabs: View {
     @Environment(Store.self) private var store
+    @Environment(Look.self) private var look
     @Environment(CallManager.self) private var calls
+    @Bindable private var nav = Nav.shared
 
     var body: some View {
         @Bindable var store = store
@@ -135,10 +144,15 @@ struct MainTabs: View {
                 Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppTab.chats) { ChatsSplit() }
                     .badge(store.chats.filter { !$0.muted }.reduce(0) { $0 + $1.unreadCount })
                 Tab("Calls", systemImage: "phone", value: AppTab.calls) { NavigationStack { CallsView() } }
+                Tab("Agents", systemImage: "cpu", value: AppTab.agents) { NavigationStack { AgentsView() } }
+                    .badge(store.agents.filter { store.status(of: $0.id)?.state == "needs_you" }.count)
                 Tab("Contacts", systemImage: "person.2", value: AppTab.contacts) { NavigationStack { ContactsView() } }
                 Tab("Settings", systemImage: "gearshape", value: AppTab.settings) { SettingsRoot() }
             }
             .tabViewStyle(.sidebarAdaptable)
+        }
+        .sheet(item: Binding(get: { nav.agentProfile.map(ProfileTarget.init) }, set: { nav.agentProfile = $0?.id })) { t in
+            AgentProfileView(agentId: t.id).environment(store).environment(look)
         }
     }
 }

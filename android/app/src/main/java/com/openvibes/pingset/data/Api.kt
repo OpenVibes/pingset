@@ -252,6 +252,19 @@ class Api(
     suspend fun block(userId: String) = ok("POST", "/contacts/${enc(userId)}/block")
     suspend fun unblock(userId: String) = ok("DELETE", "/contacts/${enc(userId)}/block")
 
+    // ------------------------------------------------------------ agents
+
+    suspend fun agents() = call(AgentsEnvelope.serializer(), "GET", "/agents").agents
+    suspend fun agentProfile(agentId: String) = call(ProfileEnvelope.serializer(), "GET", "/agents/${enc(agentId)}/profile")
+    suspend fun agentAction(agentId: String, action: String, value: String?, chatId: String?) = ok(
+        "POST", "/agents/${enc(agentId)}/action",
+        json = buildJsonObject {
+            put("action", action)
+            value?.let { put("value", it) }
+            chatId?.let { put("chat_id", it) }
+        },
+    )
+
     // ------------------------------------------------------------ chats
 
     suspend fun chats(archived: Boolean = false, q: String = "") =
@@ -361,6 +374,10 @@ class Api(
 
     suspend fun star(id: String, starred: Boolean) =
         ok("POST", "/messages/${enc(id)}/star", json = buildJsonObject { put("starred", starred) })
+
+    suspend fun press(messageId: String, buttonId: String) = call(
+        MessageEnvelope.serializer(), "POST", "/messages/${enc(messageId)}/press", json = buildJsonObject { put("button_id", buttonId) },
+    ).message
 
     suspend fun markRead(chatId: String, upTo: String? = null) = ok(
         "POST", "/chats/${enc(chatId)}/read", json = buildJsonObject { upTo?.let { put("up_to_message_id", it) } },

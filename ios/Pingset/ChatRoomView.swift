@@ -61,7 +61,10 @@ struct ChatRoomView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(look.p.bg)
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let pinned { PinnedBar(message: pinned) { withAnimation { proxy.scrollTo(pinned.id, anchor: .center) }; flash(pinned.id) } }
+                VStack(spacing: 0) {
+                    if let chat { AgentStrip(chat: chat) }
+                    if let pinned { PinnedBar(message: pinned) { withAnimation { proxy.scrollTo(pinned.id, anchor: .center) }; flash(pinned.id) } }
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Composer(chatId: chatId, draft: $draft, replyTo: $replyTo, editing: $editing)
@@ -83,6 +86,8 @@ struct ChatRoomView: View {
         .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
         .fullScreenCover(item: $viewer) { m in MediaViewer(message: m) }
         .quickLookPreview($preview)
+        .onAppear { takeDraft() }
+        .onChange(of: store.pendingDraft[chatId]) { _, _ in takeDraft() }
         .task {
             store.visibleChat = chatId
             if store.messages[chatId] == nil { await store.loadMessages(chatId) }
@@ -107,7 +112,10 @@ struct ChatRoomView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(store.title(chat)).font(.headline).foregroundStyle(C.text).lineLimit(1)
                             let sub = store.subtitle(chat)
-                            Text(sub).font(.caption).foregroundStyle(sub.hasSuffix("typing…") || sub == "online" ? C.accent : C.muted).lineLimit(1)
+                            let agentState = store.peerAgent(chat).flatMap { store.status(of: $0.userId)?.state }
+                            Text(sub).font(.caption)
+                                .foregroundStyle(sub.hasSuffix("typing…") || sub == "online" || agentState == "working" ? C.accent : (agentState == "needs_you" ? C.warning : C.muted))
+                                .lineLimit(1)
                         }
                     }
                     .frame(maxWidth: 360, alignment: .leading)
@@ -116,13 +124,22 @@ struct ChatRoomView: View {
             }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if let chat {
+            if let chat, let agent = store.peerAgent(chat) {
+                // Agents can't take calls (CONTRACT §10): their profile instead.
+                Button { nav.agentProfile = agent.userId } label: { Image(systemName: "cpu") }
+                    .accessibilityLabel("Agent profile")
+            } else if let chat {
                 Button { Task { await calls.start(chat: chat, video: true) } } label: { Image(systemName: "video") }
                     .disabled(calls.inCall)
                 Button { Task { await calls.start(chat: chat, video: false) } } label: { Image(systemName: "phone") }
                     .disabled(calls.inCall)
             }
         }
+    }
+
+    /// Text the agent profile asked for ("Change instructions"), put in the composer once.
+    private func takeDraft() {
+        if let d = store.pendingDraft.removeValue(forKey: chatId) { draft = d; replyTo = nil; editing = nil }
     }
 
     private func needsDay(_ m: Message, _ prev: Message?) -> Bool {
@@ -244,7 +261,9 @@ struct MessageRow: View {
     private var mine: Bool { message.senderId == store.myId }
 
     var body: some View {
-        if message.kind == "system" {
+        if message.note && !message.deletedForAll {
+            NoteRow(message: message)
+        } else if message.kind == "system" {
             Text(message.body).font(.caption).foregroundStyle(C.muted).multilineTextAlignment(.center)
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(look.p.surface, in: Capsule()).padding(.vertical, 6)
@@ -359,7 +378,11 @@ struct MessageRow: View {
                 HStack { ProgressView().tint(C.muted); Text(message.body).font(.subheadline).foregroundStyle(C.muted) }
             }
         default:
-            Text(linkified(message.body)).font(look.bodyFont).foregroundStyle(C.text).textSelection(.enabled)
+            if let card = message.card {
+                CardView(message: message, card: card, chat: chat)
+            } else {
+                Text(linkified(message.body)).font(look.bodyFont).foregroundStyle(C.text).textSelection(.enabled)
+            }
         }
         if media == nil && message.pending && ["image", "video", "audio"].contains(message.kind) {
             HStack(spacing: 8) { ProgressView().tint(C.muted); Text("Uploading…").font(.subheadline).foregroundStyle(C.muted) }

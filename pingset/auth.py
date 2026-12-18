@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 
 SESSION_PREFIX = "pss_"
 API_KEY_PREFIX = "psk_"
+BOT_KEY_PREFIX = "psb_"
 SESSION_TTL_DAYS = 30
 DEFAULT_MEDIA_URL_TTL = 86400  # 24 hours
 
@@ -69,6 +70,10 @@ def generate_session_token() -> str:
 
 def generate_api_key() -> str:
     return f"{API_KEY_PREFIX}{secrets.token_urlsafe(32)}"
+
+
+def generate_bot_key() -> str:
+    return f"{BOT_KEY_PREFIX}{secrets.token_urlsafe(32)}"
 
 
 def generate_media_salt() -> str:

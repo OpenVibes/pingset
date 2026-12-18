@@ -208,6 +208,28 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS agents (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key_hash TEXT UNIQUE,
+    allow_json TEXT NOT NULL DEFAULT '[]',
+    state TEXT NOT NULL DEFAULT 'idle',
+    line TEXT NOT NULL DEFAULT '',
+    status_chat_id TEXT,
+    status_at TEXT,
+    profile_json TEXT NOT NULL DEFAULT '{}',
+    disabled_at TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bot_updates (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_api_keys_token_hash ON api_keys(token_hash);
@@ -219,7 +241,16 @@ CREATE INDEX IF NOT EXISTS idx_media_chat ON media(chat_id);
 CREATE INDEX IF NOT EXISTS idx_media_uploader ON media(uploader_id);
 CREATE INDEX IF NOT EXISTS idx_calls_chat_started ON calls(chat_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_activity_user_created ON activity_log(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_agents_owner ON agents(owner_id);
+CREATE INDEX IF NOT EXISTS idx_bot_updates_agent ON bot_updates(agent_id, seq);
 """
+
+# Columns added after 0.1.1. ALTER TABLE keeps databases made by older servers working.
+ADDED_COLUMNS = [
+    ("users", "kind", "kind TEXT NOT NULL DEFAULT 'person'"),
+    ("messages", "card_json", "card_json TEXT"),
+    ("messages", "note", "note INTEGER NOT NULL DEFAULT 0"),
+]
 
 
 class Database:
@@ -246,6 +277,10 @@ class Database:
         try:
             conn.execute("PRAGMA journal_mode = WAL;")
             conn.executescript(SCHEMA_SQL)
+            for table, column, ddl in ADDED_COLUMNS:
+                existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                if column not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
             conn.commit()
         finally:
             conn.close()
@@ -297,7 +332,7 @@ class Database:
         return enabled
 
     def count_users(self) -> int:
-        row = self.fetchone("SELECT COUNT(*) AS cnt FROM users")
+        row = self.fetchone("SELECT COUNT(*) AS cnt FROM users WHERE kind = 'person'")
         return int(row["cnt"]) if row else 0
 
     def get_user_by_id(self, user_id: str) -> sqlite3.Row | None:

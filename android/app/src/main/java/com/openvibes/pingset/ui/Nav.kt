@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.openvibes.pingset.data.MediaRef
 
-enum class Tab(val label: String) { Chats("Chats"), Calls("Calls"), Contacts("Contacts"), Settings("Settings") }
+enum class Tab(val label: String) { Chats("Chats"), Calls("Calls"), Agents("Agents"), Contacts("Contacts"), Settings("Settings") }
 
 sealed interface Route {
     /** Chat-related routes live in the detail pane on wide screens. */
@@ -18,6 +18,7 @@ sealed interface Route {
     data class ChatSearch(val chatId: String) : Route { override val inDetailPane get() = true }
     data class Starred(val chatId: String, val pinned: Boolean = false) : Route { override val inDetailPane get() = true }
     data class SharedMedia(val chatId: String) : Route { override val inDetailPane get() = true }
+    data class AgentProfile(val agentId: String) : Route
     data object NewChat : Route
     data object NewGroup : Route
     data class Viewer(val chatId: String, val mediaId: String) : Route

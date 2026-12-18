@@ -142,6 +142,22 @@ export const api = {
   undoActivity: (activityId) =>
     request(`/api/v1/activity/${encodeURIComponent(activityId)}/undo`, { method: 'POST' }),
 
+  // Agents
+  listAgents: () => request('/api/v1/agents'),
+  createAgent: (payload) => request('/api/v1/agents', { method: 'POST', body: payload }),
+  updateAgent: (agentId, payload) =>
+    request(`/api/v1/agents/${encodeURIComponent(agentId)}`, { method: 'PATCH', body: payload }),
+  rotateAgentKey: (agentId) =>
+    request(`/api/v1/agents/${encodeURIComponent(agentId)}/key`, { method: 'POST' }),
+  disableAgent: (agentId) =>
+    request(`/api/v1/agents/${encodeURIComponent(agentId)}`, { method: 'DELETE' }),
+  agentProfile: (agentId) => request(`/api/v1/agents/${encodeURIComponent(agentId)}/profile`),
+  agentAction: (agentId, action, { value, chat_id } = {}) =>
+    request(`/api/v1/agents/${encodeURIComponent(agentId)}/action`, {
+      method: 'POST',
+      body: { action, value, chat_id },
+    }),
+
   // Admin
   adminListUsers: () => request('/api/v1/admin/users'),
   adminListInvites: () => request('/api/v1/admin/invites'),
@@ -229,6 +245,11 @@ export const api = {
     request(`/api/v1/messages/${encodeURIComponent(messageId)}/star`, {
       method: 'POST',
       body: { starred },
+    }),
+  pressButton: (messageId, button_id) =>
+    request(`/api/v1/messages/${encodeURIComponent(messageId)}/press`, {
+      method: 'POST',
+      body: { button_id },
     }),
   markChatRead: (chatId, up_to_message_id = null) =>
     request(`/api/v1/chats/${encodeURIComponent(chatId)}/read`, {
@@ -467,6 +488,18 @@ export function renderAvatar(name, url, { size = 36, online = null, className = 
   return `<div class="avatar ${className}" style="${style}">${inner}${dot}</div>`;
 }
 
+export function agentBadge(kind) {
+  return kind === 'agent' ? '<span class="badge badge-teal agent-badge">agent</span>' : '';
+}
+
+const AGENT_STATE_LABELS = { idle: 'Idle', working: 'Working', needs_you: 'Needs you', off: 'Off' };
+
+export function agentStatusText(status) {
+  if (!status) return 'Agent';
+  const label = AGENT_STATE_LABELS[status.state] || 'Agent';
+  return status.line ? `${label} · ${status.line}` : label;
+}
+
 export function showToast(message, type = 'info', durationMs = 3400) {
   const root = document.getElementById('toast-root');
   if (!root) return;
@@ -518,6 +551,7 @@ const ICONS = {
   send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  bot: '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><line x1="9" y1="13" x2="9" y2="15"/><line x1="15" y1="13" x2="15" y2="15"/>',
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
   sparkle: '<path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"/>',
   pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76z"/>',

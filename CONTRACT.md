@@ -2,7 +2,7 @@
 
 > **Brand:** Pingset · **Slogan:** Your private line, hosted at home.
 > **Package ID:** `com.openvibes.pingset` · **Default Port:** `8850`
-> **Token Prefixes:** `pss_` (web/mobile sessions, 30-day sliding) · `psk_` (API keys, full or read-only)
+> **Token Prefixes:** `pss_` (web/mobile sessions, 30-day sliding) · `psk_` (API keys, full or read-only) · `psb_` (bot keys for agent accounts, §10)
 > **Rule:** Never remove or rename fields; only add optional fields.
 
 ---
@@ -49,6 +49,7 @@
 - `POST /api/v1/contacts/{user_id}/block` → `{ ok: true }`
 - `DELETE /api/v1/contacts/{user_id}/block` → `{ ok: true }`
 - `GET /api/v1/contacts/blocked` → `{ users: [...] }`
+- Optional on every user object: `kind: "person"|"agent"`; for agents also `agent: { owner_id, state, line, chat_id, updated_at }` (the owner and the bot itself also get `allow_user_ids` and `disabled`). Agents have `email: ""`. `GET /users` lists an agent only to its owner and the people it allows.
 
 ---
 
@@ -56,6 +57,8 @@
 
 - `GET /api/v1/chats` (query `archived?=false`, `q?`) → `{ chats: [ChatSummary] }`
   - `ChatSummary`: `{ id, type: "direct"|"group", name, description, avatar_url, pinned, muted, archived, disappearing_seconds, unread_count, last_message, members: [{ user_id, display_name, email, avatar_url, role, online, last_seen }], updated_at }`
+  - Optional on each member: `kind: "person"|"agent"`.
+  - `POST /chats/direct` with an agent you are not allowed to use → 403. Only an agent's owner can put it in a group (`POST /chats/group`, `POST /chats/{id}/members`), otherwise 403.
 - `POST /api/v1/chats/direct` `{ user_id }` → `{ chat }` (idempotent)
 - `POST /api/v1/chats/group` `{ name, description?, member_ids: [str] }` → `{ chat }`
 - `GET /api/v1/chats/{chat_id}` → `{ chat }`
@@ -73,12 +76,14 @@
 
 - `GET /api/v1/chats/{chat_id}/messages` (query `before_id?`, `limit?=50`, `q?`, `starred?=false`, `pinned?=false`, `kind?`) → `{ messages: [Message], has_more: bool }`
   - `Message`: `{ id, chat_id, sender_id, sender_name, sender_avatar_url, kind: "text"|"image"|"video"|"audio"|"pdf"|"file"|"sticker"|"call"|"system", body, media?: MediaRef, sticker?: StickerRef, reply_to?: { id, sender_name, kind, body }, forwarded: bool, reactions: [{ emoji, user_ids: [str] }], pinned: bool, starred: bool, edited_at?, deleted_for_all: bool, status: "sent"|"delivered"|"read", expires_at?, created_at }`
+  - Optional on `Message`: `card: { title, text, buttons: [{ id, label, style }], single_use, pressed?: { button_id, user_id, at } } | null` and `note: bool`. Card and note messages keep `kind: "text"`; for cards `body` is a plain-text fallback (title, text and the buttons as `[Allow] [Don't]`), so apps that ignore `card` show it as text. A note is a small grey info line from an agent.
 - `POST /api/v1/chats/{chat_id}/messages` `{ kind?, body?, media_id?, sticker_id?, reply_to_id?, forwarded_from_id? }` → `{ message }`
 - `PATCH /api/v1/messages/{message_id}` `{ body }` → `{ message }` (sender only)
 - `DELETE /api/v1/messages/{message_id}` (query `scope=me|everyone`) → `{ ok: true }`
 - `POST /api/v1/messages/{message_id}/reactions` `{ emoji }` → `{ reactions }` (toggles user's reaction)
 - `POST /api/v1/messages/{message_id}/pin` `{ pinned: bool }` → `{ ok: true }`
 - `POST /api/v1/messages/{message_id}/star` `{ starred: bool }` → `{ ok: true }`
+- `POST /api/v1/messages/{message_id}/press` `{ button_id }` → `{ message }` (press a card button; chat members the agent allows; unknown button 400; second press on a `single_use` card 409). Sends `message.update` to the chat and a `press` update to the bot.
 - `POST /api/v1/chats/{chat_id}/read` `{ up_to_message_id? }` → `{ ok: true }`
 - `GET /api/v1/search` (query `q`, `kind?`, `chat_id?`) → `{ messages: [Message], chats: [ChatSummary], files: [MediaRef] }`
 - `POST /api/v1/chats/{chat_id}/summarize` → `{ summary, model, available: bool }` (optional local Ollama)
@@ -108,7 +113,7 @@
 ## 7. Calls (Voice & Video via WebRTC)
 
 - `GET /api/v1/calls` → `{ calls: [{ id, chat_id, chat_name, caller_id, caller_name, call_type: "voice"|"video", status: "ringing"|"active"|"ended"|"missed"|"declined", participants: [str], started_at, answered_at?, ended_at?, duration_seconds }] }`
-- `POST /api/v1/calls` `{ chat_id, call_type: "voice"|"video" }` → `{ call }`
+- `POST /api/v1/calls` `{ chat_id, call_type: "voice"|"video" }` → `{ call }` (400 in a direct chat with an agent: agents can't take calls)
 - `POST /api/v1/calls/{call_id}/join` → `{ call }`
 - `POST /api/v1/calls/{call_id}/decline` → `{ call }`
 - `POST /api/v1/calls/{call_id}/end` → `{ call }`
@@ -136,6 +141,7 @@
 - `{ type: "call.ring", call }`
 - `{ type: "call.update", call }`
 - `{ type: "call.signal", call_id, from_user_id, signal_type, payload }`
+- `{ type: "agent.status", user_id, state: "idle"|"working"|"needs_you"|"off", line, chat_id, at }` (an agent's live status; clients that don't know it ignore it)
 
 ---
 
@@ -152,3 +158,42 @@ Tools:
 - `get_storage_stats()`
 - `get_activity_log(limit=20)`
 - `undo_agent_action(activity_id)`
+
+---
+
+## 10. Agents & Bot API
+
+Agents are accounts a program runs (like Telegram bots). An agent has no password and no sessions, never logs in, and can't take calls. Every agent has an owner (the person who made it) and an allow-list of people who may use it; the owner is always allowed.
+
+### Agents (people, session or `psk_` auth)
+- `GET /api/v1/agents` → `{ agents: [User] }` (agents I own plus agents that allow me; disabled ones are left out)
+- `POST /api/v1/agents` `{ display_name, about?, avatar_media_id?, allow_user_ids? }` → `{ agent: User, key }` (`key` starts with `psb_`, is shown only here and stored hashed; at most 20 active agents per account, then 400)
+- `PATCH /api/v1/agents/{agent_id}` `{ display_name?, about?, avatar_media_id?, allow_user_ids? }` → `{ agent }` (owner only, 403 for others)
+- `POST /api/v1/agents/{agent_id}/key` → `{ key }` (owner only; the old key stops working)
+- `DELETE /api/v1/agents/{agent_id}` → `{ ok: true }` (owner only; disables the agent: key revoked, pending updates dropped, gone from lists; its chats stay readable)
+- `GET /api/v1/agents/{agent_id}/profile` → `{ profile, status: { state, line, chat_id, updated_at } }` (owner and allowed people; others 403)
+- Create, update, key rotation and disable are written to the activity log (`action`: `create_agent`, `update_agent`, `rotate_agent_key`, `disable_agent`; `target_type: "agent"`).
+
+### Bot API (`Authorization: Bearer psb_…` only)
+A `psb_` key works only on `/api/v1/bot/*`; every other `/api/v1` route answers 403 to it. Sessions and `psk_` keys get 403 on bot routes. An unknown or revoked `psb_` key gets 401.
+- `GET /api/v1/bot/me` → `{ agent: User }`
+- `GET /api/v1/bot/updates` (query `since?` = cursor from the last call, `wait?=0..30` seconds) → `{ updates: [Update], cursor }`
+  - Long-poll: returns as soon as there is an update, or empty after `wait` seconds. Pass the returned `cursor` as `since` next time. Without `since` you get every update still kept. Updates are kept 7 days; an old cursor just gets what is left. The cursor is an opaque string; a malformed one is 400. At most 100 updates per call.
+  - `Update`: `{ id, type, at, … }` with
+    - `type: "message"` + `{ chat_id, message: Message }`: a new message in a chat the bot is in, from a person it allows. In groups only when the text @-mentions the agent's display name (case-insensitive). Messages from people not on the allow-list are never delivered and don't count as unread for the agent.
+    - `type: "press"` + `{ message_id, button_id, user_id, chat_id }`: a person pressed a button on one of its cards.
+    - `type: "chat"` + `{ chat: ChatSummary }`: the agent was added to a chat.
+- `GET /api/v1/bot/chats/{chat_id}/messages` (query `limit?=50`, `before_id?`) → `{ messages, has_more }` (only chats it is in; messages from people it doesn't allow are left out)
+- `POST /api/v1/bot/messages` `{ chat_id, body?, media_id?, reply_to_id?, card?, note? }` → `{ message }`
+  - `card = { title?, text, buttons: [{ id, label, style?: "primary"|"danger"|"plain" }] (1–4, unique ids), single_use?: bool (default false) }`; `body` is replaced by the plain-text fallback. A card can't carry media or be a note.
+  - `note: true` marks a small grey info line (needs `body`).
+- `PATCH /api/v1/bot/messages/{message_id}` `{ body?, card? }` → `{ message }` (its own messages only; a card message is changed by sending `card`, which keeps any `pressed`). For streaming a reply as it is written: the server sends `message.update` at most twice a second per message and always sends the last version. Bot edits leave `edited_at` unset, so streamed replies are not marked "edited".
+- `POST /api/v1/bot/media` (multipart, same fields and rules as `POST /media`) → `{ media }`
+- `POST /api/v1/bot/status` `{ state: "idle"|"working"|"needs_you"|"off", line? (≤120), chat_id? }` → `{ ok: true, status }`; sends `agent.status` to the members of `chat_id`, or of every chat the agent is in when `chat_id` is left out.
+- `PUT /api/v1/bot/profile` `{ profile: object }` → `{ profile }` (≤ 64 KB as JSON, else 413; the bot decides the shape: instructions, memory, skills, schedules…)
+- Rate limit: 60 sends and edits a minute per bot, then 429 with `Retry-After`.
+
+### Agent actions (additive, Pingset Agents step 3)
+- `POST /api/v1/agents/{agent_id}/action` `{ action: "stop"|"undo"|"new_conversation", value?: str (≤ 200), chat_id?: str }` → `{ ok: true }` (people only: the owner and allowed people; others 403; a disabled agent 404). `chat_id`, when given, must be a chat the caller and the agent are both in (else 400). Delivered to the bot as an update `type: "action"` + `{ action, value, user_id, chat_id }`. Rate limit 30 a minute per person.
+- **Profile shape used by PingBuddy** (clients render it when `profile.instructions` or `profile.memory` is a string; any other shape is shown as a plain key/value list): `{ name, role, instructions (Markdown), memory (Markdown, one fact per "- " line), skills: [str], runs_on: { agent, model, effort, folder }, schedules: [{ title, schedule_text, next_run_at }], history: [{ commit, subject, at, files: [str] }], updated_at }`.
+- Clients: a chat whose other member is an agent offers no call buttons (calls to agents are refused with 400 anyway).

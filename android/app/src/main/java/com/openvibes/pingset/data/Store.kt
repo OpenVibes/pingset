@@ -62,6 +62,8 @@ class PingsetStore(val app: Application) : CallHost {
     val users: StateFlow<List<User>> = _users
     private val _blocked = MutableStateFlow<List<User>>(emptyList())
     val blocked: StateFlow<List<User>> = _blocked
+    private val _agents = MutableStateFlow<List<User>>(emptyList())
+    val agents: StateFlow<List<User>> = _agents
     private val _calls = MutableStateFlow<List<CallInfo>>(emptyList())
     val calls: StateFlow<List<CallInfo>> = _calls
     private val _packs = MutableStateFlow<List<StickerPack>>(emptyList())
@@ -200,12 +202,15 @@ class PingsetStore(val app: Application) : CallHost {
         scope.launch { refreshChats() }
         scope.launch { runCatching { _users.value = api!!.users() } }
         scope.launch { refreshCalls() }
+        scope.launch { refreshAgents() }
         scope.launch { runCatching { _packs.value = api!!.stickerPacks() } }
     }
 
     private suspend fun resync() {
         refreshChats()
         refreshCalls()
+        // Status events were missed while offline: the fresh agent list is the truth now.
+        if (refreshAgents()) chatState.update { it.copy(agentStatus = emptyMap()) }
         _openChatId.value?.let { refreshNewest(it) }
     }
 
@@ -227,6 +232,8 @@ class PingsetStore(val app: Application) : CallHost {
         _incoming.value = null
         chatState.value = ChatState()
         _users.value = emptyList()
+        _agents.value = emptyList()
+        drafts.clear()
         _blocked.value = emptyList()
         _calls.value = emptyList()
         _pinned.value = emptyMap()
@@ -764,6 +771,63 @@ class PingsetStore(val app: Application) : CallHost {
         if (typingChat == chatId) {
             ws.sendTyping(chatId, false)
             typingChat = null
+        }
+    }
+
+    // ------------------------------------------------------------------ drafts
+
+    // Unsent composer text per chat, so it survives leaving the chat (e.g. for the agent profile) and live updates.
+    private val drafts = HashMap<String, String>()
+
+    fun draft(chatId: String): String = drafts[chatId].orEmpty()
+
+    fun setDraft(chatId: String, text: String) {
+        if (text.isEmpty()) drafts.remove(chatId) else drafts[chatId] = text
+    }
+
+    /** Prefilled composer text (chat id, text); a chat screen that is already showing picks it up from here. */
+    private val _prefills = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 4)
+    val prefills: SharedFlow<Pair<String, String>> = _prefills
+
+    fun prefillDraft(chatId: String, text: String) {
+        setDraft(chatId, text)
+        _prefills.tryEmit(chatId to text)
+    }
+
+    // ------------------------------------------------------------------ agents
+
+    /** Loads `GET /agents`; false when it failed. */
+    suspend fun refreshAgents(): Boolean = try {
+        _agents.value = api!!.agents().filter { it.agent?.disabled != true }
+        true
+    } catch (_: ApiException) {
+        false
+    }
+
+    fun directChatWith(userId: String): Chat? =
+        chatState.value.chats.firstOrNull { !it.isGroup && it.members.any { m -> m.userId == userId } }
+
+    /** My direct chat with an agent, made if needed (the same way a contact opens one). */
+    suspend fun openAgentChat(agentId: String): Chat? = directChatWith(agentId) ?: openDirect(agentId)
+
+    suspend fun agentProfile(agentId: String): ProfileEnvelope = api!!.agentProfile(agentId)
+
+    /** CONTRACT §10 "Agent actions": stop, undo (value = commit) or new_conversation. Shows [done] when it worked. */
+    suspend fun agentAction(agentId: String, action: String, done: String, value: String? = null, chatId: String? = directChatWith(agentId)?.id): Boolean = try {
+        api!!.agentAction(agentId, action, value, chatId)
+        toast(done)
+        true
+    } catch (e: ApiException) {
+        toast(e.message.orEmpty()); false
+    }
+
+    fun pressButton(m: Message, buttonId: String) {
+        scope.launch {
+            try {
+                replaceMessage(api!!.press(m.id, buttonId))
+            } catch (e: ApiException) {
+                toast(e.message.orEmpty())
+            }
         }
     }
 

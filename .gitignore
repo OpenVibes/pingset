@@ -37,3 +37,4 @@ ios/.team
 
 # Superseded Flutter client
 mobile/
+.venv-local/

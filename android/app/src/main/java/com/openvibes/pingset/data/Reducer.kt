@@ -12,6 +12,8 @@ data class ChatState(
     val hasMore: Map<String, Boolean> = emptyMap(),
     /** chatId → userId → entry */
     val typing: Map<String, Map<String, TypingEntry>> = emptyMap(),
+    /** Latest `agent.status` per agent user id. */
+    val agentStatus: Map<String, AgentStatus> = emptyMap(),
     /** Set when an event referenced something we do not have; the store then refetches chats. */
     val needsChatRefresh: Boolean = false,
 )
@@ -135,6 +137,8 @@ fun reduce(state: ChatState, event: WsEvent, ctx: ReduceContext): ChatState = wh
             }
         }
     }
+
+    is WsEvent.AgentStatusChanged -> state.copy(agentStatus = state.agentStatus + (event.userId to event.status))
 
     is WsEvent.ChatUpdate -> {
         val c = event.chat

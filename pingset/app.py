@@ -28,8 +28,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 from pingset import __version__
+from pingset.agents import AgentStore, card_fallback, mentions
 from pingset.auth import (
     API_KEY_PREFIX,
+    BOT_KEY_PREFIX,
     SESSION_PREFIX,
     generate_api_key,
     generate_invite_code,
@@ -45,6 +47,8 @@ from pingset.auth import (
 )
 from pingset.config import Settings, load_settings
 from pingset.db import Database, new_id, utc_now, utc_now_iso
+from pingset.bot_api import register_agent_routes
+from pingset.bot_hub import EditCoalescer, RateLimiter, UpdateQueue
 from pingset.mcp_server import build_mcp_server
 from pingset.media import (
     MediaValidationError,
@@ -204,6 +208,10 @@ class PingsetService:
         self.settings = settings
         self.db = db
         self.ws = ws
+        self.agents = AgentStore(db)
+        self.updates = UpdateQueue(db)
+        self.bot_sends = RateLimiter(limit=60, window=60.0)
+        self.edits = EditCoalescer(interval=0.5)
 
     # -- Auth & Tokens --
 
@@ -320,9 +328,10 @@ class PingsetService:
         is_blocked: bool | None = None,
     ) -> dict[str, Any]:
         uid = user_row["id"]
+        kind = user_row["kind"]
         data: dict[str, Any] = {
             "id": uid,
-            "email": user_row["email"],
+            "email": user_row["email"] if kind == "person" else "",
             "display_name": user_row["display_name"],
             "role": user_row["role"],
             "about": user_row["about"] or "",
@@ -335,7 +344,12 @@ class PingsetService:
             "online": self.ws.is_online(uid),
             "last_seen": user_row["last_seen"],
             "created_at": user_row["created_at"],
+            "kind": kind,
         }
+        if kind == "agent":
+            agent_row = self.agents.get(uid)
+            if agent_row is not None:
+                data["agent"] = self.agents.public(agent_row, viewer_id)
         if include_settings:
             try:
                 data["settings"] = json.loads(user_row["settings_json"] or "{}")
@@ -432,6 +446,7 @@ class PingsetService:
             rows = self.db.fetchall(
                 "SELECT * FROM users ORDER BY display_name COLLATE NOCASE ASC"
             )
+        agent_ids = self.agents.visible_ids(viewer_id)
         return [
             self.serialize_user(
                 r,
@@ -440,6 +455,7 @@ class PingsetService:
                 is_blocked=r["id"] in blocked_ids,
             )
             for r in rows
+            if r["kind"] == "person" or r["id"] in agent_ids
         ]
 
     def serialize_message(self, msg_row: Any, viewer_id: str) -> dict[str, Any]:
@@ -553,6 +569,8 @@ class PingsetService:
             "status": status,
             "expires_at": msg_row["expires_at"],
             "created_at": msg_row["created_at"],
+            "card": json.loads(msg_row["card_json"]) if msg_row["card_json"] and not deleted_for_all else None,
+            "note": bool(msg_row["note"]),
         }
 
     def serialize_chat(self, chat_id: str, viewer_id: str) -> dict[str, Any]:
@@ -565,7 +583,7 @@ class PingsetService:
 
         member_rows = self.db.fetchall(
             """
-            SELECT cm.user_id, cm.role, u.display_name, u.email, u.avatar_media_id, u.last_seen
+            SELECT cm.user_id, cm.role, u.display_name, u.email, u.avatar_media_id, u.last_seen, u.kind
             FROM chat_members cm
             JOIN users u ON u.id = cm.user_id
             WHERE cm.chat_id = ?
@@ -577,7 +595,7 @@ class PingsetService:
             {
                 "user_id": m["user_id"],
                 "display_name": m["display_name"],
-                "email": m["email"],
+                "email": m["email"] if m["kind"] == "person" else "",
                 "avatar_url": self._avatar_url(
                     m["avatar_media_id"],
                     viewer_media_salt=viewer_salt,
@@ -586,6 +604,7 @@ class PingsetService:
                 "role": m["role"],
                 "online": self.ws.is_online(m["user_id"]),
                 "last_seen": m["last_seen"],
+                "kind": m["kind"],
             }
             for m in member_rows
         ]
@@ -638,6 +657,9 @@ class PingsetService:
                 last_read_ts = lr["created_at"]
         cutoff = max(cleared_before, last_read_ts)
 
+        # For an agent only messages from people it serves count as unread.
+        agent_row = self.agents.get(viewer_id)
+        senders = json.dumps(sorted(self.agents.allowed_ids(agent_row))) if agent_row else ""
         unread_row = self.db.fetchone(
             """
             SELECT COUNT(*) AS cnt FROM messages m
@@ -646,12 +668,13 @@ class PingsetService:
               AND m.deleted_for_all = 0
               AND (m.expires_at IS NULL OR m.expires_at > ?)
               AND (? = '' OR m.created_at > ?)
+              AND (? = '' OR m.sender_id IN (SELECT value FROM json_each(?)))
               AND NOT EXISTS (
                   SELECT 1 FROM message_deletions md
                   WHERE md.message_id = m.id AND md.user_id = ?
               )
             """,
-            (chat_id, viewer_id, now_iso, cutoff, cutoff, viewer_id),
+            (chat_id, viewer_id, now_iso, cutoff, cutoff, senders, senders or "[]", viewer_id),
         )
         unread_count = int(unread_row["cnt"]) if unread_row else 0
         if membership.get("mark_unread") and unread_count == 0:
@@ -712,6 +735,7 @@ class PingsetService:
         starred: bool = False,
         pinned: bool = False,
         kind: str | None = None,
+        sender_ids: set[str] | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
         membership = self.require_chat_member(chat_id, viewer_id)
         now_iso = utc_now_iso()
@@ -752,6 +776,10 @@ class PingsetService:
             clauses.append("m.kind = ?")
             params.append(kind)
 
+        if sender_ids is not None:
+            clauses.append("(m.sender_id IS NULL OR m.sender_id IN (SELECT value FROM json_each(?)))")
+            params.append(json.dumps(sorted(sender_ids)))
+
         sql = f"""
             SELECT m.* FROM messages m
             WHERE {' AND '.join(clauses)}
@@ -778,6 +806,8 @@ class PingsetService:
         forwarded_from_id: str | None = None,
         via: str = "web",
         actor: str | None = None,
+        card: dict[str, Any] | None = None,
+        note: bool = False,
     ) -> dict[str, Any]:
         self.require_chat_member(chat_id, user_id)
         chat_row = self.db.fetchone("SELECT * FROM chats WHERE id = ?", (chat_id,))
@@ -822,6 +852,9 @@ class PingsetService:
         else:
             resolved_kind = resolved_kind or "text"
 
+        if card is not None:
+            resolved_kind = "text"
+            body = card_fallback(card)
         if resolved_kind == "text" and not body.strip():
             raise HTTPException(status_code=400, detail="Message body cannot be empty")
 
@@ -846,8 +879,9 @@ class PingsetService:
                 """
                 INSERT INTO messages(
                     id, chat_id, sender_id, kind, body, media_id, sticker_id,
-                    reply_to_id, forwarded, pinned, edited_at, deleted_for_all, expires_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, ?)
+                    reply_to_id, forwarded, pinned, edited_at, deleted_for_all, expires_at, created_at,
+                    card_json, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, ?, ?, ?)
                 """,
                 (
                     msg_id,
@@ -861,6 +895,8 @@ class PingsetService:
                     forwarded,
                     expires_at,
                     now_iso,
+                    json.dumps(card) if card is not None else None,
+                    1 if note else 0,
                 ),
             )
             conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now_iso, chat_id))
@@ -900,7 +936,102 @@ class PingsetService:
                 )
                 await self.ws.send_to_user(member_id, {"type": "message.new", "message": member_msg})
 
+        self.deliver_to_agents(msg_row, chat_row["type"])
         return sender_serialized
+
+    # -- Agents --
+
+    def deliver_to_agents(self, msg_row: Any, chat_type: str) -> None:
+        """Queue a `message` update for each agent in the chat that should see this message."""
+        sender_id = msg_row["sender_id"]
+        for agent in self.agents.in_chat(msg_row["chat_id"]):
+            if agent["user_id"] == sender_id or sender_id not in self.agents.allowed_ids(agent):
+                continue
+            if chat_type == "group" and not mentions(msg_row["body"], agent["display_name"]):
+                continue
+            self.updates.push(
+                agent["user_id"],
+                "message",
+                {"chat_id": msg_row["chat_id"], "message": self.serialize_message(msg_row, agent["user_id"])},
+            )
+
+    def announce_chat_to_agents(self, chat_id: str, user_ids: set[str]) -> None:
+        """Queue a `chat` update for each agent among `user_ids` that was just added to the chat."""
+        for uid in user_ids:
+            if self.agents.active(uid) is not None:
+                self.updates.push(uid, "chat", {"chat": self.serialize_chat(chat_id, uid)})
+
+    def check_agents_addable(self, user_ids: set[str], adder_id: str) -> None:
+        for uid in user_ids:
+            agent = self.agents.get(uid)
+            if agent is None:
+                continue
+            if agent["disabled_at"]:
+                raise HTTPException(status_code=404, detail="Agent not found")
+            if agent["owner_id"] != adder_id:
+                raise HTTPException(status_code=403, detail="Only the agent's owner can add it to a group")
+
+    async def broadcast_message_update(self, message_id: str) -> None:
+        row = self.db.fetchone("SELECT * FROM messages WHERE id = ?", (message_id,))
+        if row is None:
+            return
+        for mid in self.get_chat_member_ids(row["chat_id"]):
+            if self.ws.is_online(mid):
+                await self.ws.send_to_user(
+                    mid, {"type": "message.update", "message": self.serialize_message(row, mid)}
+                )
+
+    def save_upload(
+        self,
+        *,
+        uploader_id: str,
+        raw: bytes,
+        filename: str | None,
+        content_type: str | None,
+        chat_id: str | None,
+        category: str | None,
+        duration_ms: int | None,
+    ) -> dict[str, Any]:
+        if chat_id:
+            self.require_chat_member(chat_id, uploader_id)
+        try:
+            stored = store_media_bytes(
+                data=raw,
+                filename=filename,
+                declared_content_type=content_type,
+                requested_category=category,
+                media_dir=self.settings.media_dir,
+                max_upload_bytes=self.settings.max_upload_bytes,
+                duration_ms=duration_ms,
+            )
+        except MediaValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        self.db.execute(
+            """
+            INSERT INTO media(
+                id, uploader_id, chat_id, filename, stored_name, mime_type,
+                category, size_bytes, width, height, duration_ms, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                stored.media_id,
+                uploader_id,
+                chat_id,
+                stored.filename,
+                stored.stored_name,
+                stored.mime_type,
+                stored.category,
+                stored.size_bytes,
+                stored.width,
+                stored.height,
+                stored.duration_ms,
+                utc_now_iso(),
+            ),
+        )
+        mrow = self.db.fetchone("SELECT * FROM media WHERE id = ?", (stored.media_id,))
+        uploader = self.db.get_user_by_id(uploader_id)
+        return self.serialize_media(mrow, viewer_media_salt=uploader["media_salt"], viewer_id=uploader_id)
 
     def search(
         self,
@@ -1209,6 +1340,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     def get_principal(request: Request) -> AuthPrincipal:
         token = _extract_token(request)
+        if token.startswith(BOT_KEY_PREFIX):
+            raise HTTPException(status_code=403, detail="Bot keys only work on /api/v1/bot routes")
         principal = service.authenticate_token(token)
         if not principal:
             raise HTTPException(status_code=401, detail="Authentication required")
@@ -1649,8 +1782,11 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         uid = principal.user["id"]
         other_id = payload.user_id
-        if not db.get_user_by_id(other_id):
+        other = db.get_user_by_id(other_id)
+        if not other:
             raise HTTPException(status_code=404, detail="Target user not found")
+        if other["kind"] == "agent" and not service.agents.can_use(other_id, uid):
+            raise HTTPException(status_code=403, detail="You are not allowed to use this agent")
 
         # Idempotent lookup for existing 1:1 chat
         if other_id == uid:
@@ -1700,6 +1836,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 )
 
         chat_summary = service.serialize_chat(chat_id, uid)
+        service.announce_chat_to_agents(chat_id, {other_id})
         if other_id != uid and ws_manager.is_online(other_id):
             await ws_manager.send_to_user(
                 other_id,
@@ -1717,6 +1854,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         for mid in payload.member_ids:
             if db.get_user_by_id(mid):
                 unique_members.add(mid)
+        service.check_agents_addable(unique_members - {uid}, uid)
 
         chat_id = new_id("cht_")
         now = utc_now_iso()
@@ -1736,6 +1874,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 )
 
         chat_summary = service.serialize_chat(chat_id, uid)
+        service.announce_chat_to_agents(chat_id, unique_members)
         for mid in unique_members:
             if mid != uid and ws_manager.is_online(mid):
                 await ws_manager.send_to_user(
@@ -1843,6 +1982,9 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Cannot add members to a direct chat")
         if membership["role"] != "admin":
             raise HTTPException(status_code=403, detail="Group admin role required")
+        existing = set(service.get_chat_member_ids(chat_id))
+        new_ids = {mid for mid in payload.user_ids if mid not in existing}
+        service.check_agents_addable(new_ids, uid)
 
         now = utc_now_iso()
         with db.connect() as conn:
@@ -1855,6 +1997,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, chat_id))
 
         chat_summary = service.serialize_chat(chat_id, uid)
+        service.announce_chat_to_agents(chat_id, new_ids & set(service.get_chat_member_ids(chat_id)))
         for mid in service.get_chat_member_ids(chat_id):
             if ws_manager.is_online(mid):
                 await ws_manager.send_to_user(
@@ -2266,56 +2409,16 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         duration_ms: int | None = Form(default=None),
         principal: AuthPrincipal = Depends(get_principal),
     ) -> dict[str, Any]:
-        uid = principal.user["id"]
-        if chat_id:
-            service.require_chat_member(chat_id, uid)
-
-        raw = await file.read()
-        try:
-            stored = store_media_bytes(
-                data=raw,
-                filename=file.filename,
-                declared_content_type=file.content_type,
-                requested_category=category,
-                media_dir=settings.media_dir,
-                max_upload_bytes=settings.max_upload_bytes,
-                duration_ms=duration_ms,
-            )
-        except MediaValidationError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-        now = utc_now_iso()
-        db.execute(
-            """
-            INSERT INTO media(
-                id, uploader_id, chat_id, filename, stored_name, mime_type,
-                category, size_bytes, width, height, duration_ms, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                stored.media_id,
-                uid,
-                chat_id,
-                stored.filename,
-                stored.stored_name,
-                stored.mime_type,
-                stored.category,
-                stored.size_bytes,
-                stored.width,
-                stored.height,
-                stored.duration_ms,
-                now,
-            ),
+        media = service.save_upload(
+            uploader_id=principal.user["id"],
+            raw=await file.read(),
+            filename=file.filename,
+            content_type=file.content_type,
+            chat_id=chat_id,
+            category=category,
+            duration_ms=duration_ms,
         )
-        mrow = db.fetchone("SELECT * FROM media WHERE id = ?", (stored.media_id,))
-        viewer = db.get_user_by_id(uid)
-        return {
-            "media": service.serialize_media(
-                mrow,
-                viewer_media_salt=viewer["media_salt"],
-                viewer_id=uid,
-            )
-        }
+        return {"media": media}
 
     @app.get("/api/v1/media/{media_id}")
     def get_media(
@@ -2542,6 +2645,11 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         uid = principal.user["id"]
         service.require_chat_member(payload.chat_id, uid)
+        chat_row = db.fetchone("SELECT type FROM chats WHERE id = ?", (payload.chat_id,))
+        if chat_row["type"] == "direct" and any(
+            service.agents.get(mid) is not None for mid in service.get_chat_member_ids(payload.chat_id)
+        ):
+            raise HTTPException(status_code=400, detail="Agents can't take calls")
 
         call_id = new_id("cal_")
         now = utc_now_iso()
@@ -2768,6 +2876,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                     {"type": "presence", "user_id": uid, "online": False, "last_seen": last_seen},
                     exclude_user_id=uid,
                 )
+
+    register_agent_routes(app, service, get_principal, _extract_token)
 
     # -----------------------------------------------------------------------
     # 9. MCP Server (/mcp)

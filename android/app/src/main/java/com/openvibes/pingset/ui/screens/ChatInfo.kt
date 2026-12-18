@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -167,15 +168,19 @@ fun ChatInfoScreen(chatId: String, nav: NavState) {
                     if (chat.description.isNotBlank()) Text(chat.description, color = ping.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
                     Text("${chat.members.size} members", color = ping.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 } else if (peer != null) {
-                    Text(lastSeenText(peer.online, peer.lastSeen), color = if (peer.online) ping.accent else ping.muted, fontSize = 14.sp)
+                    if (!peer.isAgent) Text(lastSeenText(peer.online, peer.lastSeen), color = if (peer.online) ping.accent else ping.muted, fontSize = 14.sp)
                     if (peer.email.isNotBlank()) Text(peer.email, color = ping.muted, fontSize = 13.sp)
                     val about = peerUser?.about.orEmpty()
                     if (about.isNotBlank()) Text("“$about”", color = ping.text, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, start = 32.dp, end = 32.dp), textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    InfoAction(Icons.Rounded.Call, "Voice") { start(chat, false) }
-                    InfoAction(Icons.Rounded.Videocam, "Video") { start(chat, true) }
+                    if (peer != null && peer.isAgent) {
+                        InfoAction(Icons.Rounded.SmartToy, "Profile") { nav.push(Route.AgentProfile(peer.userId)) }
+                    } else {
+                        InfoAction(Icons.Rounded.Call, "Voice") { start(chat, false) }
+                        InfoAction(Icons.Rounded.Videocam, "Video") { start(chat, true) }
+                    }
                     InfoAction(Icons.Rounded.Search, "Search") { nav.push(Route.ChatSearch(chatId)) }
                 }
             }

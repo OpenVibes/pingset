@@ -1,6 +1,7 @@
 // Pingset modals: Command Palette (⌘K), PDF Preview, Image Lightbox, Forward Picker, New Chat / Group, AI Summary
 
 import {
+  agentBadge,
   api,
   escapeHtml,
   formatBytes,
@@ -37,7 +38,7 @@ export function closeModal() {
   root.innerHTML = '';
 }
 
-function mountModal(html, { wide = false, full = false, onMount = null, onClose = null } = {}) {
+export function mountModal(html, { wide = false, full = false, onMount = null, onClose = null } = {}) {
   closeModal();
   const root = getModalRoot();
   if (!root) return;
@@ -240,8 +241,8 @@ export function openNewChatModal({ mode = 'direct', currentUserId, onCreated }) 
                   <button class="picker-row" data-user-id="${escapeHtml(u.id)}">
                     ${renderAvatar(u.display_name || u.email, u.avatar_url, { size: 36, online: u.online })}
                     <div class="picker-meta">
-                      <div class="picker-name">${escapeHtml(u.display_name || u.email)}</div>
-                      <div class="picker-sub">${escapeHtml(u.email || '')}</div>
+                      <div class="picker-name">${escapeHtml(u.display_name || u.email)}${agentBadge(u.kind)}</div>
+                      <div class="picker-sub">${escapeHtml(u.email || u.about || '')}</div>
                     </div>
                     <span class="btn btn-xs">Message</span>
                   </button>
@@ -312,8 +313,8 @@ export function openNewChatModal({ mode = 'direct', currentUserId, onCreated }) 
                     <button type="button" class="picker-row ${checked ? 'selected' : ''}" data-toggle-uid="${escapeHtml(u.id)}">
                       ${renderAvatar(u.display_name || u.email, u.avatar_url, { size: 32, online: u.online })}
                       <div class="picker-meta">
-                        <div class="picker-name">${escapeHtml(u.display_name || u.email)}</div>
-                        <div class="picker-sub">${escapeHtml(u.email || '')}</div>
+                        <div class="picker-name">${escapeHtml(u.display_name || u.email)}${agentBadge(u.kind)}</div>
+                        <div class="picker-sub">${escapeHtml(u.email || u.about || '')}</div>
                       </div>
                       <span class="check-box ${checked ? 'checked' : ''}">${checked ? icon('check', 13) : ''}</span>
                     </button>

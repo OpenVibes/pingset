@@ -167,3 +167,118 @@ final class ReducerTests: XCTestCase {
         XCTAssertTrue(s.chats.isEmpty)
     }
 }
+
+/// Pingset Agents (CONTRACT §10): cards, notes, agent users, status events and the profile shape.
+@MainActor
+final class AgentTests: XCTestCase {
+    func decode<T: Decodable>(_ t: T.Type, _ json: String) throws -> T {
+        try JSONDecoder.pingset.decode(T.self, from: Data(json.utf8))
+    }
+
+    func testCardAndNoteDecode() throws {
+        let m = try decode(Message.self, #"""
+        {"id": "m1", "kind": "text", "body": "Deploy?\n[Allow] [Don't]", "note": false,
+         "card": {"title": "Deploy", "text": "Ship 0.2 now?", "buttons": [{"id": "ok", "label": "Allow", "style": "primary"},
+           {"id": "no", "label": "Don't", "style": "danger"}], "single_use": true,
+           "pressed": {"button_id": "ok", "user_id": "usr_me", "at": "2026-12-18T10:00:00Z"}}}
+        """#)
+        XCTAssertEqual(m.card?.buttons.map(\.id), ["ok", "no"])
+        XCTAssertEqual(m.card?.buttons.first?.style, "primary")
+        XCTAssertTrue(m.card!.singleUse)
+        XCTAssertTrue(m.card!.locked)
+        XCTAssertEqual(m.card?.pressed?.buttonId, "ok")
+        XCTAssertEqual(Fmt.preview(m), "Deploy")
+
+        let note = try decode(Message.self, #"{"id": "m2", "kind": "text", "body": "Memory updated", "note": true, "card": null}"#)
+        XCTAssertTrue(note.note)
+        XCTAssertNil(note.card)
+        let old = try decode(Message.self, #"{"id": "m3", "kind": "text", "body": "hi"}"#)
+        XCTAssertFalse(old.note)
+        XCTAssertNil(old.card)
+    }
+
+    func testAgentUserDecodes() throws {
+        let u = try decode(User.self, #"{"id": "usr_a", "display_name": "Trader", "email": "", "kind": "agent", "agent": {"owner_id": "usr_me", "state": "working", "line": "Reading charts", "chat_id": null, "updated_at": "2026-12-18T10:00:00Z", "disabled": false}}"#)
+        XCTAssertTrue(u.isAgent)
+        XCTAssertEqual(u.agent?.state, "working")
+        XCTAssertEqual(AgentStatus.text(u.agent), "Working · Reading charts")
+        XCTAssertEqual(AgentStatus.text(nil), "Agent")
+        let person = try decode(User.self, #"{"id": "usr_p"}"#)
+        XCTAssertFalse(person.isAgent)
+    }
+
+    func makeStore() throws -> Store {
+        let s = Store()
+        s.me = try decode(User.self, #"{"id": "usr_me", "display_name": "Me"}"#)
+        s.chats = [try decode(Chat.self, #"{"id": "cht_a", "type": "direct", "members": [{"user_id": "usr_me"}, {"user_id": "usr_a", "display_name": "Trader", "kind": "agent"}]}"#)]
+        s.messages["cht_a"] = []
+        s.notifyMessages = false
+        return s
+    }
+
+    func testStatusEventsDriveStripAndSubtitle() throws {
+        let s = try makeStore()
+        let chat = s.chats[0]
+        XCTAssertNotNil(s.peerAgent(chat))
+        XCTAssertFalse(s.online(chat))
+        XCTAssertEqual(s.subtitle(chat), "Agent")
+        s.apply(["type": "agent.status", "user_id": "usr_a", "state": "working", "line": "Checking the soil", "chat_id": NSNull(), "at": "2026-12-18T10:00:00Z"])
+        XCTAssertEqual(s.working(in: chat).first?.status.line, "Checking the soil")
+        XCTAssertEqual(s.subtitle(chat), "Working")
+        // Working in another chat doesn't show here.
+        s.apply(["type": "agent.status", "user_id": "usr_a", "state": "working", "line": "x", "chat_id": "cht_other"])
+        XCTAssertTrue(s.working(in: chat).isEmpty)
+        s.apply(["type": "agent.status", "user_id": "usr_a", "state": "needs_you", "line": "Buy plant food?", "chat_id": "cht_a"])
+        XCTAssertEqual(s.subtitle(chat), "Needs you · Buy plant food?")
+        XCTAssertEqual(s.directChat(with: "usr_a")?.id, "cht_a")
+    }
+
+    func testPressedCardUpdateReplacesMessage() throws {
+        let s = try makeStore()
+        s.apply(["type": "message.new", "message": ["id": "m1", "chat_id": "cht_a", "sender_id": "usr_a", "kind": "text", "body": "x",
+                                                    "card": ["text": "Go?", "buttons": [["id": "y", "label": "Yes"]], "single_use": true]]])
+        XCTAssertNil(s.messages["cht_a"]?.first?.card?.pressed)
+        s.apply(["type": "message.update", "message": ["id": "m1", "chat_id": "cht_a", "sender_id": "usr_a", "kind": "text", "body": "x",
+                                                       "card": ["text": "Go?", "buttons": [["id": "y", "label": "Yes"]], "single_use": true,
+                                                                "pressed": ["button_id": "y", "user_id": "usr_me"]]]])
+        XCTAssertEqual(s.messages["cht_a"]?.first?.card?.locked, true)
+    }
+
+    func testPingBuddyProfile() {
+        let p = AgentProfile.parse([
+            "profile": [
+                "name": "Trader", "role": "Garden helper", "instructions": "Water the **tomatoes** daily.\nAsk before buying.",
+                "memory": "# Memory\n- Water at 7:00\n- Basil is on the left\n\nnot a fact",
+                "skills": ["garden/watering", "notes/style"],
+                "runs_on": ["agent": "claude", "model": "claude-sonnet-5-5", "effort": "high", "folder": NSNull()],
+                "schedules": [["title": "Morning scan", "schedule_text": "Weekdays 9:00", "next_run_at": "2026-12-19T03:30:00Z"]],
+                "history": [["commit": "6db41700abc", "subject": "Remember the hose", "at": "2026-12-18T10:00:00Z", "files": ["MEMORY.md"]]],
+                "updated_at": "2026-12-18T10:00:00Z",
+            ],
+            "status": ["state": "idle", "line": "", "chat_id": NSNull(), "updated_at": NSNull()],
+        ])
+        XCTAssertTrue(p.isPingBuddy)
+        XCTAssertEqual(p.role, "Garden helper")
+        XCTAssertEqual(p.facts, ["Water at 7:00", "Basil is on the left"])
+        XCTAssertEqual(p.skills.count, 2)
+        XCTAssertEqual(p.runsOn.map(\.0), ["Agent", "Model", "Effort"])
+        XCTAssertEqual(p.schedules.first?.text, "Weekdays 9:00")
+        XCTAssertEqual(p.history.first?.files, ["MEMORY.md"])
+        XCTAssertEqual(p.status?.state, "idle")
+        XCTAssertFalse(p.isEmpty)
+    }
+
+    func testOtherProfileShapesArePlain() {
+        let p = AgentProfile.parse(["profile": ["mood": "calm", "limits": ["daily": 3], "on": true]])
+        XCTAssertFalse(p.isPingBuddy)
+        XCTAssertEqual(p.plain.map(\.0), ["limits", "mood", "on"])
+        XCTAssertEqual(p.plain[1].1, "calm")
+        XCTAssertEqual(p.plain[2].1, "true")
+        XCTAssertTrue(p.plain[0].1.contains("\"daily\" : 3"))
+        XCTAssertTrue(AgentProfile.parse(["profile": [:]]).isEmpty)
+        // memory as a string alone is enough for the PingBuddy layout
+        let m = AgentProfile.parse(["profile": ["memory": ""]])
+        XCTAssertTrue(m.isPingBuddy)
+        XCTAssertEqual(m.facts, [])
+    }
+}

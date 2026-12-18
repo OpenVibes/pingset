@@ -286,6 +286,7 @@ struct ContactsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
                                 Text(u.displayName).font(.body.weight(.semibold)).foregroundStyle(C.text)
+                                if u.isAgent { AgentBadge() }
                                 if u.isBlocked { Text("Blocked").font(.caption2).foregroundStyle(C.danger) }
                             }
                             Text(u.about.isEmpty ? (u.online ? "online" : Fmt.lastSeen(u.lastSeen)) : u.about).font(.subheadline).foregroundStyle(C.muted).lineLimit(1)

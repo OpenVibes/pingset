@@ -63,6 +63,7 @@ fun resolveUrl(baseUrl: String, url: String?): String? {
 /** Short single-line description of a message, used in lists, replies and notifications. */
 fun previewText(m: Message): String {
     if (m.deletedForAll) return "🚫 This message was deleted"
+    m.card?.let { c -> return c.title.ifBlank { c.text }.replace('\n', ' ').ifBlank { "Card" } }
     val body = m.body.trim().replace('\n', ' ')
     return when (m.kind) {
         "image" -> if (body.isEmpty()) "📷 Photo" else "📷 $body"

@@ -67,6 +67,23 @@ final class Api: @unchecked Sendable {
         return try await send(r)
     }
 
+    /// A reply as plain JSON, keys untouched (agent profiles keep the bot's own shape).
+    func json(_ method: String, _ path: String) async throws -> [String: Any] {
+        var r = URLRequest(url: try url(path))
+        r.httpMethod = method
+        if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (d, resp) = try await session.data(for: r)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            if status == 401 { DispatchQueue.main.async { self.onUnauthorized?() } }
+            throw ApiError(status: status, detail: Self.detail(d) ?? "Server error (\(status))")
+        }
+        guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+            throw ApiError(status: status, detail: "Unexpected reply from the server")
+        }
+        return o
+    }
+
     @discardableResult
     func ok(_ method: String, _ path: String, query: [String: String?] = [:], body: [String: Any]? = nil) async throws -> Ok {
         try await call(method, path, query: query, body: body)

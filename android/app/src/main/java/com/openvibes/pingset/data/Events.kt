@@ -27,6 +27,7 @@ sealed interface WsEvent {
         val signalType: String,
         val payload: JsonElement?,
     ) : WsEvent
+    data class AgentStatusChanged(val userId: String, val status: AgentStatus) : WsEvent
 }
 
 private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
@@ -80,6 +81,10 @@ fun parseWsEvent(text: String): WsEvent? {
                 obj.str("from_user_id") ?: return null,
                 obj.str("signal_type") ?: return null,
                 obj["payload"],
+            )
+            "agent.status" -> WsEvent.AgentStatusChanged(
+                obj.str("user_id") ?: return null,
+                AgentStatus(obj.str("state") ?: return null, obj.str("line").orEmpty(), obj.str("chat_id")),
             )
             else -> null
         }

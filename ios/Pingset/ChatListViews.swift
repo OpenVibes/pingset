@@ -166,6 +166,7 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(store.title(chat)).font(.system(size: look.textSize.body, weight: .semibold)).foregroundStyle(C.text).lineLimit(1)
+                    if store.peerAgent(chat) != nil { AgentBadge() }
                     if chat.muted { Image(systemName: "bell.slash.fill").font(.caption2).foregroundStyle(C.muted) }
                     Spacer(minLength: 6)
                     Text(Fmt.listTime(chat.lastMessage?.createdAt ?? chat.updatedAt))

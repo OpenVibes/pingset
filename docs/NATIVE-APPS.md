@@ -10,7 +10,7 @@ contract in [`CONTRACT.md`](../CONTRACT.md). Neither app changes the server.
 | Id | `com.openvibes.pingset` | `com.openvibes.pingset` |
 | Build | `android/build.sh test\|debug\|release` → `android/dist/Pingset-<ver>.apk` | `ios/build.sh sim\|device\|run [udid]` (xcodegen `project.yml`) |
 | WebRTC | `io.getstream:stream-webrtc-android` | `WebRTC` xcframework (SPM `stasel/WebRTC`) |
-| Version | 0.1.1 (versionCode 2) | 0.1.0 (build 1) |
+| Version | 0.2.0 (versionCode 3) | 0.2.0 (build 2) |
 
 The `mobile/` Flutter client is superseded by these two.
 
@@ -36,7 +36,7 @@ Icon: `brand/icon.svg` (teal geometric P with a signal dot on `#0E1114`).
 
 ## Screens
 
-Phone: bottom tabs **Chats · Calls · Contacts · Settings**. iPad and wide Android
+Phone: bottom tabs **Chats · Calls · Agents · Contacts · Settings** (Agents since 0.2.0, CONTRACT §10: agent list with live status, agent chats with cards, notes and a Stop strip and no call buttons, agent profile with Forget, Undo, New conversation and Change instructions). iPad and wide Android
 (≥ 840 dp): a list/detail split (chat list on the left, the open chat on the right).
 
 1. **Server setup**: the user types the server address (never baked in); checks
@@ -134,7 +134,7 @@ Android `adb shell am start -n com.openvibes.pingset/.MainActivity --es test_ser
 http://10.0.2.2:8851 --es test_email … --es test_password … --es test_open <where>`;
 iOS launch args `-TEST_SERVER … -TEST_EMAIL … -TEST_PASSWORD … -TEST_OPEN <where>`.
 `<where>`: `chats`, `calls`, `contacts`, `settings`, `chat:<chat_id>`, `chat:first`,
-`info:first`, `storage`, `stickers`, `ai`, `admin`, `profile`, `newgroup`, `call:demo`
+`info:first`, `agents`, `agent:first`, `agent-profile:first`, `storage`, `stickers`, `ai`, `admin`, `profile`, `newgroup`, `call:demo`
 (in-call screen with fake participants, no real media), `incoming:demo`.
 Also `test_theme` / `-TEST_THEME` = dark|midnight|dim.
 

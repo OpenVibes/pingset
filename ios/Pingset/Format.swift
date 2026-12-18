@@ -102,7 +102,7 @@ enum Fmt {
     static func preview(_ m: Message?, me: String? = nil, group: Bool = false) -> String {
         guard let m else { return "" }
         if m.deletedForAll { return "This message was deleted" }
-        let text: String
+        var text: String
         switch m.kind {
         case "image": text = "📷 " + (m.body.isEmpty ? "Photo" : m.body)
         case "video": text = "🎬 " + (m.body.isEmpty ? "Video" : m.body)
@@ -113,6 +113,7 @@ enum Fmt {
         case "call": text = "📞 " + (m.body.isEmpty ? "Call" : m.body)
         default: text = m.body
         }
+        if let card = m.card { text = card.title.isEmpty ? (card.text.isEmpty ? "Card" : card.text) : card.title }
         if m.kind == "system" { return text }
         if let me, m.senderId == me { return "You: " + text }
         if group, !m.senderName.isEmpty { return m.senderName.split(separator: " ").first.map(String.init)! + ": " + text }

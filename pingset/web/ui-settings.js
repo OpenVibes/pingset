@@ -1,6 +1,7 @@
-// Pingset Settings UI: Profile, Privacy, Appearance, Storage, Stickers, Admin, AI Access & MCP
+// Pingset Settings UI: Profile, Privacy, Appearance, Storage, Stickers, Admin, Agents, AI Access & MCP
 
 import {
+  agentStatusText,
   api,
   copyText,
   escapeHtml,
@@ -24,6 +25,12 @@ const settingsState = {
   adminUsers: [],
   adminInvites: [],
   openRegistration: false,
+  agents: [],
+  people: [],
+  newAgentKey: null, // { name, key } shown once after create or rotate
+  newAgentAllow: new Set(),
+  editingAgentId: null,
+  editAllow: new Set(),
   loading: false,
 };
 
@@ -59,6 +66,10 @@ async function loadTabData(tab, ctx) {
       settingsState.adminUsers = uRes.users || [];
       settingsState.adminInvites = iRes.invites || [];
       settingsState.openRegistration = Boolean(hRes.registration_open);
+    } else if (tab === 'agents') {
+      const [aRes, uRes] = await Promise.all([api.listAgents(), api.listUsers()]);
+      settingsState.agents = aRes.agents || [];
+      settingsState.people = (uRes.users || []).filter((u) => u.kind !== 'agent');
     } else if (tab === 'ai') {
       const [kRes, aRes] = await Promise.all([api.listKeys(), api.listActivity()]);
       settingsState.keys = kRes.keys || [];
@@ -517,6 +528,159 @@ function renderAdminTab() {
   `;
 }
 
+function renderAllowPicker(ctx, selected, scope) {
+  const people = settingsState.people.filter((u) => u.id !== ctx.state.user?.id);
+  if (!people.length) return '<div class="empty-inline">No other people on this server yet.</div>';
+  return `
+    <div class="picker-list picker-list-sm">
+      ${people
+        .map((u) => {
+          const on = selected.has(u.id);
+          return `
+          <button type="button" class="picker-row ${on ? 'selected' : ''}" data-allow-scope="${scope}" data-allow-uid="${escapeHtml(u.id)}">
+            ${renderAvatar(u.display_name || u.email, u.avatar_url, { size: 28 })}
+            <div class="picker-meta">
+              <div class="picker-name">${escapeHtml(u.display_name || u.email)}</div>
+              <div class="picker-sub">${escapeHtml(u.email || '')}</div>
+            </div>
+            <span class="check-box ${on ? 'checked' : ''}">${on ? icon('check', 13) : ''}</span>
+          </button>`;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+function renderAgentEdit(ctx, a) {
+  return `
+    <div class="settings-subcard">
+      <div class="form-grid">
+        <label class="field">
+          <span>Name</span>
+          <input type="text" class="input" id="agent-edit-name" value="${escapeHtml(a.display_name)}" maxlength="80">
+        </label>
+        <label class="field">
+          <span>About</span>
+          <input type="text" class="input" id="agent-edit-about" value="${escapeHtml(a.about || '')}" maxlength="300">
+        </label>
+      </div>
+      <div class="field field-mt"><span>People who can use it (you always can)</span></div>
+      ${renderAllowPicker(ctx, settingsState.editAllow, 'edit')}
+      <div class="row-actions">
+        <button type="button" class="btn btn-sm btn-primary" id="btn-save-agent" data-agent-id="${escapeHtml(a.id)}">Save</button>
+        <button type="button" class="btn btn-sm" id="btn-cancel-agent-edit">Cancel</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderAgentsTab(ctx) {
+  const myId = ctx.state.user?.id;
+  const mine = settingsState.agents.filter((a) => a.agent?.owner_id === myId);
+  const shared = settingsState.agents.filter((a) => a.agent?.owner_id !== myId);
+  const nameOf = (uid) => settingsState.people.find((u) => u.id === uid)?.display_name || 'someone';
+  const botUrl = `${window.location.origin}/api/v1/bot`;
+  const fresh = settingsState.newAgentKey;
+
+  return `
+    <div class="settings-section">
+      <h2>Make an Agent</h2>
+      <p class="muted-text">An agent is an account a program runs, like a bot. People you allow can chat with it.</p>
+      ${
+        fresh
+          ? `
+        <div class="secret-banner">
+          <div>
+            <strong>Copy the key for ${escapeHtml(fresh.name)} now — it will not be shown again:</strong>
+            <div class="mono secret-code">${escapeHtml(fresh.key)}</div>
+            <div class="muted-text small-mt">Your bot program sends <code>Authorization: Bearer ${escapeHtml(fresh.key.slice(0, 8))}…</code> to <code>${escapeHtml(botUrl)}</code> and long-polls <code>/updates?wait=30</code>.</div>
+          </div>
+          <button class="btn btn-sm btn-primary" id="btn-copy-agent-key">${icon('copy', 13)} Copy Key</button>
+        </div>
+      `
+          : ''
+      }
+      <div class="form-grid">
+        <label class="field">
+          <span>Name</span>
+          <input type="text" class="input" id="agent-new-name" placeholder="e.g. Trade Helper" maxlength="80">
+        </label>
+        <label class="field">
+          <span>About (optional)</span>
+          <input type="text" class="input" id="agent-new-about" placeholder="What it does" maxlength="300">
+        </label>
+      </div>
+      <div class="field field-mt"><span>People who can use it (you always can)</span></div>
+      ${renderAllowPicker(ctx, settingsState.newAgentAllow, 'new')}
+      <div class="row-actions">
+        <button type="button" class="btn btn-primary" id="btn-create-agent">Create Agent</button>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h2>Your Agents (${mine.length})</h2>
+      <div class="stack-list">
+        ${
+          mine.length
+            ? mine
+                .map((a) => {
+                  const allowed = a.agent?.allow_user_ids || [];
+                  return `
+              <div class="list-card">
+                <div class="list-card-left">
+                  ${renderAvatar(a.display_name, a.avatar_url, { size: 34 })}
+                  <div>
+                    <div class="list-card-title">${escapeHtml(a.display_name)} <span class="badge badge-teal">agent</span></div>
+                    <div class="list-card-sub">
+                      ${escapeHtml(agentStatusText(a.agent))}
+                      · ${allowed.length ? `Also used by ${escapeHtml(allowed.map(nameOf).join(', '))}` : 'Only you'}
+                    </div>
+                  </div>
+                </div>
+                <div class="list-card-actions">
+                  <button class="btn btn-xs" data-edit-agent="${escapeHtml(a.id)}">${icon('edit', 12)} Edit</button>
+                  <button class="btn btn-xs" data-rotate-agent="${escapeHtml(a.id)}">New Key</button>
+                  <button class="btn btn-xs btn-danger" data-disable-agent="${escapeHtml(a.id)}">Turn Off</button>
+                </div>
+              </div>
+              ${settingsState.editingAgentId === a.id ? renderAgentEdit(ctx, a) : ''}
+            `;
+                })
+                .join('')
+            : '<div class="empty-inline">You have no agents yet.</div>'
+        }
+      </div>
+    </div>
+
+    ${
+      shared.length
+        ? `
+      <div class="settings-section">
+        <h2>Shared With You (${shared.length})</h2>
+        <div class="stack-list">
+          ${shared
+            .map(
+              (a) => `
+            <div class="list-card">
+              <div class="list-card-left">
+                ${renderAvatar(a.display_name, a.avatar_url, { size: 34 })}
+                <div>
+                  <div class="list-card-title">${escapeHtml(a.display_name)} <span class="badge badge-teal">agent</span></div>
+                  <div class="list-card-sub">${escapeHtml(agentStatusText(a.agent))} · Owner: ${escapeHtml(nameOf(a.agent?.owner_id))}</div>
+                </div>
+              </div>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    `
+        : ''
+    }
+  `;
+}
+
 function renderAiTab() {
   const keys = settingsState.keys || [];
   const activity = settingsState.activity || [];
@@ -649,6 +813,7 @@ export async function renderSettingsView(container, ctx, { initialTab = null } =
     { id: 'storage', label: 'Storage & Data' },
     { id: 'stickers', label: 'Stickers' },
     ...(isAdmin ? [{ id: 'admin', label: 'Admin' }] : []),
+    { id: 'agents', label: 'Agents' },
     { id: 'ai', label: 'AI Access & MCP' },
   ];
 
@@ -660,6 +825,7 @@ export async function renderSettingsView(container, ctx, { initialTab = null } =
     else if (settingsState.tab === 'storage') panel = renderStorageTab();
     else if (settingsState.tab === 'stickers') panel = renderStickersTab(ctx);
     else if (settingsState.tab === 'admin') panel = renderAdminTab();
+    else if (settingsState.tab === 'agents') panel = renderAgentsTab(ctx);
     else if (settingsState.tab === 'ai') panel = renderAiTab();
 
     container.innerHTML = `
@@ -682,7 +848,7 @@ export async function renderSettingsView(container, ctx, { initialTab = null } =
   };
 
   draw();
-  if (['privacy', 'storage', 'stickers', 'admin', 'ai'].includes(settingsState.tab)) {
+  if (['privacy', 'storage', 'stickers', 'admin', 'agents', 'ai'].includes(settingsState.tab)) {
     await loadTabData(settingsState.tab, ctx);
     if (ctx.state.view === 'settings' || ctx.state.view === 'storage') {
       draw();
@@ -695,8 +861,10 @@ function bindSettingsEvents(container, ctx, draw) {
     btn.addEventListener('click', async () => {
       settingsState.tab = btn.dataset.stab;
       settingsState.newKeySecret = null;
+      settingsState.newAgentKey = null;
+      settingsState.editingAgentId = null;
       draw();
-      if (['privacy', 'storage', 'stickers', 'admin', 'ai'].includes(settingsState.tab)) {
+      if (['privacy', 'storage', 'stickers', 'admin', 'agents', 'ai'].includes(settingsState.tab)) {
         await loadTabData(settingsState.tab, ctx);
         draw();
       }
@@ -911,6 +1079,103 @@ function bindSettingsEvents(container, ctx, draw) {
         await loadTabData('admin', ctx);
         showToast('Invite revoked', 'info');
         draw();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  // Agents tab
+  container.querySelectorAll('[data-allow-uid]').forEach((row) => {
+    // Toggle in place so text typed in the form is kept.
+    row.addEventListener('click', () => {
+      const set = row.dataset.allowScope === 'edit' ? settingsState.editAllow : settingsState.newAgentAllow;
+      const uid = row.dataset.allowUid;
+      const on = !set.has(uid);
+      if (on) set.add(uid);
+      else set.delete(uid);
+      row.classList.toggle('selected', on);
+      const box = row.querySelector('.check-box');
+      box.classList.toggle('checked', on);
+      box.innerHTML = on ? icon('check', 13) : '';
+    });
+  });
+  container.querySelector('#btn-create-agent')?.addEventListener('click', async () => {
+    const display_name = container.querySelector('#agent-new-name')?.value.trim();
+    const about = container.querySelector('#agent-new-about')?.value.trim() || '';
+    if (!display_name) {
+      showToast('Enter a name for the agent', 'warning');
+      return;
+    }
+    try {
+      const res = await api.createAgent({ display_name, about, allow_user_ids: [...settingsState.newAgentAllow] });
+      settingsState.newAgentKey = { name: display_name, key: res.key };
+      settingsState.newAgentAllow = new Set();
+      await loadTabData('agents', ctx);
+      draw();
+      ctx.loadUsers();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+  container.querySelector('#btn-copy-agent-key')?.addEventListener('click', () => {
+    if (settingsState.newAgentKey) copyText(settingsState.newAgentKey.key, 'Agent key copied');
+  });
+  container.querySelectorAll('[data-edit-agent]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const a = settingsState.agents.find((x) => x.id === btn.dataset.editAgent);
+      if (!a) return;
+      const closing = settingsState.editingAgentId === a.id;
+      settingsState.editingAgentId = closing ? null : a.id;
+      settingsState.editAllow = new Set(a.agent?.allow_user_ids || []);
+      draw();
+    });
+  });
+  container.querySelector('#btn-cancel-agent-edit')?.addEventListener('click', () => {
+    settingsState.editingAgentId = null;
+    draw();
+  });
+  container.querySelector('#btn-save-agent')?.addEventListener('click', async (ev) => {
+    const agentId = ev.currentTarget.dataset.agentId;
+    const display_name = container.querySelector('#agent-edit-name')?.value.trim();
+    const about = container.querySelector('#agent-edit-about')?.value.trim() || '';
+    if (!display_name) {
+      showToast('Enter a name for the agent', 'warning');
+      return;
+    }
+    try {
+      await api.updateAgent(agentId, { display_name, about, allow_user_ids: [...settingsState.editAllow] });
+      settingsState.editingAgentId = null;
+      showToast('Agent saved', 'success');
+      await loadTabData('agents', ctx);
+      draw();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+  container.querySelectorAll('[data-rotate-agent]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const a = settingsState.agents.find((x) => x.id === btn.dataset.rotateAgent);
+      if (!a || !confirm(`Make a new key for ${a.display_name}? The old key stops working.`)) return;
+      try {
+        const res = await api.rotateAgentKey(a.id);
+        settingsState.newAgentKey = { name: a.display_name, key: res.key };
+        draw();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+  container.querySelectorAll('[data-disable-agent]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const a = settingsState.agents.find((x) => x.id === btn.dataset.disableAgent);
+      if (!a || !confirm(`Turn off ${a.display_name}? Its key stops working; its chats stay readable.`)) return;
+      try {
+        await api.disableAgent(a.id);
+        showToast('Agent turned off', 'info');
+        await loadTabData('agents', ctx);
+        draw();
+        ctx.loadUsers();
       } catch (err) {
         showToast(err.message, 'error');
       }

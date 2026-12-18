@@ -36,8 +36,35 @@ struct User: Codable, Hashable, Identifiable {
     var lastSeen: String?
     var createdAt: String?
     @D<False> var isBlocked: Bool
+    /// "person" or "agent" (CONTRACT §10); older servers leave it out.
+    @D<Blank> var kind: String
+    var agent: AgentStatus?
 
     var isAdmin: Bool { role == "owner" || role == "admin" }
+    var isAgent: Bool { kind == "agent" }
+}
+
+/// An agent's live status (`user.agent` and the `agent.status` event); the owner also gets `disabled`.
+struct AgentStatus: Codable, Hashable {
+    @D<Blank> var state: String
+    @D<Blank> var line: String
+    var chatId: String?
+    var updatedAt: String?
+    var ownerId: String?
+    @D<False> var disabled: Bool
+
+    init(state: String, line: String, chatId: String?, updatedAt: String?) {
+        _state = D(wrappedValue: state); _line = D(wrappedValue: line)
+        self.chatId = chatId; self.updatedAt = updatedAt; ownerId = nil; _disabled = D(wrappedValue: false)
+    }
+
+    static let labels = ["idle": "Idle", "working": "Working", "needs_you": "Needs you", "off": "Off"]
+    /// "Working · Reading the logs", like the web's agentStatusText.
+    static func text(_ s: AgentStatus?) -> String {
+        guard let s else { return "Agent" }
+        let label = labels[s.state] ?? "Agent"
+        return s.line.isEmpty ? label : "\(label) · \(s.line)"
+    }
 }
 
 struct Member: Codable, Hashable, Identifiable {
@@ -48,7 +75,9 @@ struct Member: Codable, Hashable, Identifiable {
     @D<Blank> var role: String
     @D<False> var online: Bool
     var lastSeen: String?
+    @D<Blank> var kind: String
     var id: String { userId }
+    var isAgent: Bool { kind == "agent" }
 }
 
 struct MediaRef: Codable, Hashable, Identifiable {
@@ -92,6 +121,29 @@ struct Reaction: Codable, Hashable {
     @D<Empty<String>> var userIds: [String]
 }
 
+struct CardButton: Codable, Hashable, Identifiable {
+    var id: String
+    @D<Blank> var label: String
+    @D<Blank> var style: String
+}
+
+struct CardPress: Codable, Hashable {
+    @D<Blank> var buttonId: String
+    @D<Blank> var userId: String
+    var at: String?
+}
+
+/// A card from an agent: text plus up to four buttons (CONTRACT §5, `card`).
+struct MessageCard: Codable, Hashable {
+    @D<Blank> var title: String
+    @D<Blank> var text: String
+    @D<Empty<CardButton>> var buttons: [CardButton]
+    @D<False> var singleUse: Bool
+    var pressed: CardPress?
+
+    var locked: Bool { singleUse && pressed != nil }
+}
+
 struct Message: Codable, Hashable, Identifiable {
     var id: String
     @D<Blank> var chatId: String
@@ -112,6 +164,9 @@ struct Message: Codable, Hashable, Identifiable {
     @D<Blank> var status: String
     var expiresAt: String?
     @D<Blank> var createdAt: String
+    var card: MessageCard?
+    /// A small grey info line from an agent.
+    @D<False> var note: Bool
     /// Local only: sent by this device and not confirmed by the server yet.
     @D<False> var pending: Bool
     /// Local only: the send failed.
@@ -211,6 +266,7 @@ struct AuthResult: Codable { var token: String; var user: User }
 // Response envelopes.
 struct UserEnv: Codable { var user: User }
 struct UsersEnv: Codable { var users: [User] }
+struct AgentsEnv: Codable { var agents: [User] }
 struct ChatEnv: Codable { var chat: Chat }
 struct ChatsEnv: Codable { var chats: [Chat] }
 struct MessageEnv: Codable { var message: Message }

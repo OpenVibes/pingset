@@ -1,6 +1,8 @@
 // Pingset Chat UI: Sidebar, Conversation Pane, Media/PDF/Sticker/Voice Composer, Group Info Drawer
 
 import {
+  agentBadge,
+  agentStatusText,
   api,
   detectFileCategory,
   escapeHtml,
@@ -36,6 +38,7 @@ const localState = {
   chatFilterKind: '', // '' | 'pinned' | 'starred' | 'pdf'
   replyTo: null,
   editingMessage: null,
+  drafts: {}, // chat id -> unsent composer text, so re-renders don't wipe what you typed
   stickerPickerOpen: false,
   activeStickerPackId: null,
   reactionPopoverMsgId: null,
@@ -62,9 +65,54 @@ function isGroupAdmin(chat, myUserId) {
   return Boolean(me && (me.role === 'admin' || me.role === 'owner'));
 }
 
-function messagePreview(msg) {
+function agentStatusFor(userId, ctx) {
+  if (ctx.state.agentStatus[userId]) return ctx.state.agentStatus[userId];
+  const user = (ctx.state.users || []).find((u) => u.id === userId);
+  return user ? user.agent : null;
+}
+
+// Agents working in this chat right now (a DM agent's status without chat_id counts too).
+function workingAgents(chat, peer, ctx) {
+  return (chat.members || [])
+    .filter((m) => m.kind === 'agent')
+    .map((m) => ({ member: m, status: agentStatusFor(m.user_id, ctx) }))
+    .filter(
+      ({ member, status }) =>
+        status &&
+        status.state === 'working' &&
+        (status.chat_id === chat.id || (!status.chat_id && peer && peer.user_id === member.user_id))
+    );
+}
+
+// Header line for a chat with agents. Working agents get the strip below the header, so their
+// line isn't repeated here; groups list only agents that need you in this chat.
+function agentSubtitle(chat, peer, ctx, working) {
+  if (peer) return working.length ? 'Working' : agentStatusText(agentStatusFor(peer.user_id, ctx));
+  const busy = (chat.members || [])
+    .filter((m) => m.kind === 'agent')
+    .map((m) => ({ name: m.display_name, status: ctx.state.agentStatus[m.user_id] }))
+    .filter((a) => a.status && a.status.chat_id === chat.id && a.status.state === 'needs_you');
+  return busy.map((a) => `${a.name}: ${agentStatusText(a.status)}`).join(' · ');
+}
+
+function renderAgentStrip(chat, working) {
+  return working
+    .map(({ member, status }) => {
+      const who = chat.type === 'group' ? `${member.display_name}: ` : '';
+      return `
+        <div class="agent-strip">
+          <span class="agent-dot agent-dot-working"></span>
+          <span class="agent-strip-line">${escapeHtml(who + (status.line || 'Working…'))}</span>
+          <button class="btn btn-xs" data-agent-stop="${escapeHtml(member.user_id)}">Stop</button>
+        </div>`;
+    })
+    .join('');
+}
+
+export function messagePreview(msg) {
   if (!msg) return 'No messages yet';
   if (msg.deleted_for_all) return 'Message deleted';
+  if (msg.card) return msg.card.title || msg.card.text || 'Card';
   if (msg.kind === 'text') return msg.body || '';
   if (msg.kind === 'image') return msg.body ? `Photo: ${msg.body}` : 'Photo';
   if (msg.kind === 'video') return msg.body ? `Video: ${msg.body}` : 'Video';
@@ -87,7 +135,38 @@ function renderTicks(msg, isOwn) {
   return `<span class="msg-ticks" title="Sent">${icon('check', 13)}</span>`;
 }
 
-function renderMessageContent(msg) {
+const CARD_BUTTON_CLASS = { primary: 'btn-primary', danger: 'btn-danger', plain: '' };
+
+function renderCard(msg, chat, myId) {
+  const card = msg.card;
+  const pressed = card.pressed || null;
+  const locked = Boolean(card.single_use && pressed);
+  const buttons = (card.buttons || [])
+    .map((b) => {
+      const isPressed = pressed && pressed.button_id === b.id;
+      return `<button type="button" class="btn btn-xs ${CARD_BUTTON_CLASS[b.style] || ''} ${isPressed ? 'card-btn-pressed' : ''}" data-press-msg="${escapeHtml(msg.id)}" data-press-btn="${escapeHtml(b.id)}" ${locked ? 'disabled' : ''}>${isPressed ? icon('check', 12) : ''}${escapeHtml(b.label)}</button>`;
+    })
+    .join('');
+  let pressedLine = '';
+  if (pressed) {
+    const who =
+      pressed.user_id === myId
+        ? 'You'
+        : (chat.members || []).find((m) => m.user_id === pressed.user_id)?.display_name || 'Someone';
+    const label = (card.buttons || []).find((b) => b.id === pressed.button_id)?.label || pressed.button_id;
+    pressedLine = `<div class="msg-card-pressed">${escapeHtml(who)} chose ${escapeHtml(label)}</div>`;
+  }
+  return `
+    <div class="msg-card">
+      ${card.title ? `<div class="msg-card-title">${escapeHtml(card.title)}</div>` : ''}
+      <div class="msg-card-text">${linkify(card.text || '')}</div>
+      <div class="msg-card-buttons">${buttons}</div>
+      ${pressedLine}
+    </div>
+  `;
+}
+
+function renderMessageContent(msg, chat, myId) {
   if (msg.deleted_for_all) {
     return `<div class="msg-deleted">This message was deleted</div>`;
   }
@@ -109,7 +188,9 @@ function renderMessageContent(msg) {
   }
 
   const m = msg.media;
-  if (msg.kind === 'sticker' && msg.sticker) {
+  if (msg.card) {
+    html += renderCard(msg, chat, myId);
+  } else if (msg.kind === 'sticker' && msg.sticker) {
     html += `
       <div class="msg-sticker">
         <img src="${escapeHtml(msg.sticker.url)}" alt="${escapeHtml(msg.sticker.label || 'Sticker')}" loading="lazy">
@@ -244,7 +325,7 @@ function renderSidebar(ctx) {
                 .map((c) => {
                   const active = c.id === ctx.state.activeChatId;
                   const peer = getPeerMember(c, myId);
-                  const online = peer ? Boolean(peer.online) : null;
+                  const online = peer && peer.kind !== 'agent' ? Boolean(peer.online) : null;
                   const typingNames = ctx.state.typingByChat[c.id] || [];
                   const preview = typingNames.length
                     ? `<span class="typing-text">${escapeHtml(typingNames[0])} is typing…</span>`
@@ -254,7 +335,7 @@ function renderSidebar(ctx) {
                       ${renderAvatar(c.name, c.avatar_url, { size: 42, online })}
                       <div class="chat-row-body">
                         <div class="chat-row-top">
-                          <span class="chat-row-name">${escapeHtml(c.name)}</span>
+                          <span class="chat-row-name">${escapeHtml(c.name)}${peer ? agentBadge(peer.kind) : ''}</span>
                           <span class="chat-row-time">${formatShortDate(c.last_message?.created_at || c.updated_at)}</span>
                         </div>
                         <div class="chat-row-bottom">
@@ -347,7 +428,7 @@ function renderInfoDrawer(chat, ctx) {
       </div>
       <div class="drawer-body">
         <div class="drawer-profile">
-          ${renderAvatar(chat.name, chat.avatar_url, { size: 64, online: peer ? Boolean(peer.online) : null })}
+          ${renderAvatar(chat.name, chat.avatar_url, { size: 64, online: peer && peer.kind !== 'agent' ? Boolean(peer.online) : null })}
           <h3>${escapeHtml(chat.name)}</h3>
           ${chat.description ? `<p class="muted-text">${escapeHtml(chat.description)}</p>` : ''}
           ${peer ? `<p class="muted-text">${escapeHtml(peer.email || '')}</p>` : ''}
@@ -410,7 +491,7 @@ function renderInfoDrawer(chat, ctx) {
                 <div class="member-row">
                   ${renderAvatar(m.display_name || m.email, m.avatar_url, { size: 30, online: Boolean(m.online) })}
                   <div class="member-meta">
-                    <div class="member-name">${escapeHtml(m.display_name || m.email)} ${m.user_id === myId ? '(You)' : ''}</div>
+                    <div class="member-name">${escapeHtml(m.display_name || m.email)} ${m.user_id === myId ? '(You)' : ''}${agentBadge(m.kind)}</div>
                     <div class="member-role">${m.role === 'admin' ? 'Admin' : 'Member'}</div>
                   </div>
                   ${
@@ -488,9 +569,15 @@ function renderConversationPane(ctx) {
   const myId = ctx.state.user?.id;
   const peer = getPeerMember(chat, myId);
   const typingNames = ctx.state.typingByChat[chat.id] || [];
+  const peerIsAgent = Boolean(peer && peer.kind === 'agent');
+  const working = workingAgents(chat, peer, ctx);
+  const agentLine =
+    peerIsAgent || chat.type === 'group' ? agentSubtitle(chat, peerIsAgent ? peer : null, ctx, working) : '';
   let subtitle = '';
   if (typingNames.length) {
     subtitle = `${typingNames.join(', ')} typing…`;
+  } else if (agentLine) {
+    subtitle = agentLine;
   } else if (chat.type === 'group') {
     const onlineCount = (chat.members || []).filter((m) => m.online).length;
     subtitle = `${(chat.members || []).length} members${onlineCount ? ` · ${onlineCount} online` : ''}`;
@@ -529,6 +616,10 @@ function renderConversationPane(ctx) {
         divider = `<div class="date-divider"><span>${escapeHtml(formatDateDivider(m.created_at))}</span></div>`;
       }
 
+      if (m.note && !m.deleted_for_all) {
+        return `${divider}<div class="msg-note" data-msg-id="${escapeHtml(m.id)}"><span>${escapeHtml(m.body)}</span></div>`;
+      }
+
       if (m.kind === 'system' || m.kind === 'call') {
         return `${divider}<div class="msg-system" data-msg-id="${escapeHtml(m.id)}"><span>${m.kind === 'call' ? icon('phone', 12) : ''} ${escapeHtml(m.body || 'Event')} · ${formatTime(m.created_at)}</span></div>`;
       }
@@ -544,7 +635,7 @@ function renderConversationPane(ctx) {
           <div class="msg-bubble-col">
             <div class="msg-bubble ${isOwn ? 'bubble-own' : 'bubble-other'} ${isSticker ? 'bubble-sticker' : ''}">
               ${!isOwn && chat.type === 'group' ? `<div class="msg-sender">${escapeHtml(m.sender_name || 'Member')}</div>` : ''}
-              ${renderMessageContent(m)}
+              ${renderMessageContent(m, chat, myId)}
               <div class="msg-meta">
                 ${m.pinned ? `<span class="msg-flag" title="Pinned">${icon('pin', 11)}</span>` : ''}
                 ${m.starred ? `<span class="msg-flag text-warn" title="Starred">${icon('star', 11)}</span>` : ''}
@@ -603,20 +694,26 @@ function renderConversationPane(ctx) {
       <header class="chat-header">
         <div class="chat-header-left">
           <button class="icon-btn mobile-only" id="btn-mobile-back" title="Back">${icon('back', 18)}</button>
-          ${renderAvatar(chat.name, chat.avatar_url, { size: 36, online: peer ? Boolean(peer.online) : null })}
+          ${renderAvatar(chat.name, chat.avatar_url, { size: 36, online: peer && peer.kind !== 'agent' ? Boolean(peer.online) : null })}
           <div class="chat-header-info" id="chat-header-title-btn">
-            <div class="chat-header-name">${escapeHtml(chat.name)}</div>
+            <div class="chat-header-name">${escapeHtml(chat.name)}${peer ? agentBadge(peer.kind) : ''}</div>
             <div class="chat-header-sub ${typingNames.length ? 'typing-text' : ''}">${escapeHtml(subtitle)}</div>
           </div>
         </div>
         <div class="chat-header-actions">
           <button class="icon-btn" id="btn-chat-search" title="Search in chat">${icon('search', 16)}</button>
           <button class="icon-btn" id="btn-chat-summarize" title="AI Summarize">${icon('sparkle', 16)}</button>
-          <button class="icon-btn" id="btn-call-voice" title="Voice Call">${icon('phone', 16)}</button>
-          <button class="icon-btn" id="btn-call-video" title="Video Call">${icon('video', 16)}</button>
+          ${
+            peerIsAgent
+              ? `<button class="icon-btn" id="btn-agent-profile" title="Agent profile">${icon('bot', 16)}</button>`
+              : `<button class="icon-btn" id="btn-call-voice" title="Voice Call">${icon('phone', 16)}</button>
+          <button class="icon-btn" id="btn-call-video" title="Video Call">${icon('video', 16)}</button>`
+          }
           <button class="icon-btn ${localState.infoDrawerOpen ? 'active' : ''}" id="btn-chat-info" title="Chat Info">${icon('info', 16)}</button>
         </div>
       </header>
+
+      ${renderAgentStrip(chat, working)}
 
       ${
         localState.chatSearchOpen || localState.chatFilterKind
@@ -687,7 +784,7 @@ function renderConversationPane(ctx) {
             <input type="file" id="composer-file-input" class="hidden" multiple>
             <button type="button" class="icon-btn" id="btn-attach" title="Attach file, PDF, photo, or video">${icon('paperclip', 18)}</button>
             <button type="button" class="icon-btn ${localState.stickerPickerOpen ? 'active' : ''}" id="btn-stickers" title="Stickers">${icon('smile', 18)}</button>
-            <textarea id="composer-input" class="composer-input" rows="1" placeholder="Message ${escapeHtml(chat.name)}…">${escapeHtml(localState.editingMessage ? localState.editingMessage.body || '' : '')}</textarea>
+            <textarea id="composer-input" class="composer-input" rows="1" placeholder="Message ${escapeHtml(chat.name)}…">${escapeHtml(localState.editingMessage ? localState.editingMessage.body || '' : localState.drafts[chat.id] || '')}</textarea>
             <button type="button" class="icon-btn" id="btn-voice-rec" title="Record voice note">${icon('mic', 18)}</button>
             <button type="button" class="btn btn-primary composer-send-btn" id="btn-send" title="Send">${icon('send', 16)}</button>
           </div>
@@ -822,6 +919,10 @@ export function renderChatView(container, ctx, { scrollToBottom = false } = {}) 
     ? prevList.scrollHeight - prevList.scrollTop - prevList.clientHeight < 120
     : true;
 
+  const prevInput = container.querySelector('#composer-input');
+  const composerFocused = Boolean(prevInput && document.activeElement === prevInput);
+  const caret = prevInput ? prevInput.selectionStart : 0;
+
   const hasActive = Boolean(ctx.state.activeChatId);
   container.innerHTML = `
     <div class="chat-shell ${hasActive ? 'mobile-chat-open' : ''} ${localState.infoDrawerOpen ? 'drawer-open' : ''}">
@@ -839,7 +940,26 @@ export function renderChatView(container, ctx, { scrollToBottom = false } = {}) 
     }
   }
 
+  const input = container.querySelector('#composer-input');
+  if (input && composerFocused) {
+    input.focus();
+    input.setSelectionRange(caret, caret);
+  }
+
   bindChatEvents(container, ctx);
+}
+
+// Put text in a chat's composer (used by the agent profile) and focus it once the chat is shown.
+export function setComposerDraft(chatId, text) {
+  localState.editingMessage = null;
+  localState.drafts[chatId] = text;
+  requestAnimationFrame(() => {
+    const input = document.getElementById('composer-input');
+    if (!input) return;
+    input.value = text;
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
+  });
 }
 
 function bindChatEvents(container, ctx) {
@@ -906,6 +1026,22 @@ function bindChatEvents(container, ctx) {
   container.querySelector('#btn-chat-info')?.addEventListener('click', () => {
     localState.infoDrawerOpen = !localState.infoDrawerOpen;
     ctx.render();
+  });
+  container.querySelector('#btn-agent-profile')?.addEventListener('click', () => {
+    const peer = getPeerMember(chat, myId);
+    if (peer) ctx.openAgentProfile(peer.user_id);
+  });
+  container.querySelectorAll('[data-agent-stop]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await api.agentAction(btn.dataset.agentStop, 'stop', { chat_id: chat.id });
+        showToast('Asked the agent to stop', 'success');
+      } catch (err) {
+        btn.disabled = false;
+        showToast(err.message, 'error');
+      }
+    });
   });
   container.querySelector('#chat-header-title-btn')?.addEventListener('click', () => {
     localState.infoDrawerOpen = !localState.infoDrawerOpen;
@@ -1086,6 +1222,20 @@ function bindChatEvents(container, ctx) {
     });
   });
 
+  // Card buttons
+  container.querySelectorAll('[data-press-msg]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const res = await api.pressButton(btn.dataset.pressMsg, btn.dataset.pressBtn);
+        if (res.message) ctx.upsertMessage(res.message);
+      } catch (err) {
+        btn.disabled = false;
+        showToast(err.status === 409 ? 'This card was already answered' : err.message, 'error');
+      }
+    });
+  });
+
   // Composer context cancel
   container.querySelector('#btn-cancel-context')?.addEventListener('click', () => {
     localState.replyTo = null;
@@ -1100,6 +1250,7 @@ function bindChatEvents(container, ctx) {
     const text = textarea.value.trim();
     if (!text) return;
     textarea.value = '';
+    delete localState.drafts[chat.id];
     ws.sendTyping(chat.id, false);
 
     if (localState.editingMessage) {
@@ -1137,6 +1288,7 @@ function bindChatEvents(container, ctx) {
       }
     });
     textarea.addEventListener('input', () => {
+      if (!localState.editingMessage) localState.drafts[chat.id] = textarea.value;
       textarea.style.height = 'auto';
       textarea.style.height = `${Math.min(140, textarea.scrollHeight)}px`;
       const now = Date.now();

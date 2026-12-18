@@ -46,9 +46,27 @@ data class User(
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("is_blocked") val isBlocked: Boolean = false,
     val settings: JsonObject? = null,
+    val kind: String = "person",
+    val agent: AgentInfo? = null,
 ) {
     val isAdmin: Boolean get() = role == "owner" || role == "admin"
+    val isAgent: Boolean get() = kind == "agent"
 }
+
+/** The `agent` block on an agent's user object (CONTRACT §2, §10). */
+@Serializable
+data class AgentInfo(
+    @SerialName("owner_id") val ownerId: String = "",
+    val state: String = "idle",
+    val line: String = "",
+    @SerialName("chat_id") val chatId: String? = null,
+    val disabled: Boolean = false,
+) {
+    val status: AgentStatus get() = AgentStatus(state, line, chatId)
+}
+
+@Serializable
+data class AgentsEnvelope(val agents: List<User> = emptyList())
 
 @Serializable
 data class AuthResponse(val token: String = "", val user: User = User())
@@ -118,6 +136,8 @@ data class Message(
     val status: String = "sent",
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("created_at") val createdAt: String = "",
+    val card: Card? = null,
+    val note: Boolean = false,
     // Local-only state for optimistic sends (never serialised).
     @Transient val localState: LocalState = LocalState.None,
     @Transient val localUri: String? = null,
@@ -128,6 +148,33 @@ data class Message(
 }
 
 enum class LocalState { None, Sending, Failed }
+
+/** A message with buttons, sent by an agent (CONTRACT §4, §10). */
+@Serializable
+data class Card(
+    val title: String = "",
+    val text: String = "",
+    val buttons: List<CardButton> = emptyList(),
+    @SerialName("single_use") val singleUse: Boolean = false,
+    val pressed: CardPress? = null,
+) {
+    /** A single-use card can't be pressed again once someone pressed it. */
+    val locked: Boolean get() = singleUse && pressed != null
+}
+
+@Serializable
+data class CardButton(
+    val id: String = "",
+    val label: String = "",
+    val style: String = "plain",
+)
+
+@Serializable
+data class CardPress(
+    @SerialName("button_id") val buttonId: String = "",
+    @SerialName("user_id") val userId: String = "",
+    val at: String? = null,
+)
 
 /** What is needed to retry a failed optimistic send. */
 data class PendingSend(
@@ -162,7 +209,10 @@ data class Member(
     val role: String = "member",
     val online: Boolean = false,
     @SerialName("last_seen") val lastSeen: String? = null,
-)
+    val kind: String = "person",
+) {
+    val isAgent: Boolean get() = kind == "agent"
+}
 
 @Serializable
 data class Chat(

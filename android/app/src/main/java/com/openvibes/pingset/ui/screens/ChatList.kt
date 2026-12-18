@@ -77,6 +77,7 @@ import com.openvibes.pingset.data.chatRowPreview
 import com.openvibes.pingset.data.formatListTime
 import com.openvibes.pingset.data.lastSeenText
 import com.openvibes.pingset.data.previewText
+import com.openvibes.pingset.data.agentStatusText
 import com.openvibes.pingset.data.typingText
 import com.openvibes.pingset.ui.Avatar
 import com.openvibes.pingset.ui.Badge
@@ -306,7 +307,7 @@ private fun ChatRow(
                 .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(chat.name, chat.id, chat.avatarUrl ?: peer?.avatarUrl, size = if (compact) 44.dp else 52.dp, online = if (!chat.isGroup && peer != null) peer.online else null)
+            Avatar(chat.name, chat.id, chat.avatarUrl ?: peer?.avatarUrl, size = if (compact) 44.dp else 52.dp, online = if (!chat.isGroup && peer != null && !peer.isAgent) peer.online else null)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -371,11 +372,12 @@ fun UserRow(user: User, onClick: (() -> Unit)? = null, trailing: @Composable (()
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(user.displayName, user.id, user.avatarUrl, 44.dp, online = user.online)
+        Avatar(user.displayName, user.id, user.avatarUrl, 44.dp, online = if (user.isAgent) null else user.online)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(user.displayName, color = ping.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle ?: lastSeenText(user.online, user.lastSeen), color = if (user.online && subtitle == null) ping.accent else ping.muted, fontSize = 13.sp, maxLines = 1)
+            val line = subtitle ?: if (user.isAgent) agentStatusText(user.agent?.status) else lastSeenText(user.online, user.lastSeen)
+            Text(line, color = if (user.online && subtitle == null && !user.isAgent) ping.accent else ping.muted, fontSize = 13.sp, maxLines = 1)
         }
         trailing?.invoke()
     }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -62,6 +63,8 @@ import com.openvibes.pingset.data.ServerInfo
 import com.openvibes.pingset.data.ThemeChoice
 import com.openvibes.pingset.data.normalizeServerUrl
 import com.openvibes.pingset.ui.screens.AdminScreen
+import com.openvibes.pingset.ui.screens.AgentProfileScreen
+import com.openvibes.pingset.ui.screens.AgentsScreen
 import com.openvibes.pingset.ui.screens.AiAccessScreen
 import com.openvibes.pingset.ui.screens.AppearanceScreen
 import com.openvibes.pingset.ui.screens.AuthScreen
@@ -173,6 +176,17 @@ private suspend fun handleStartup(store: PingsetStore, nav: NavState, s: Startup
         open == "chats" -> nav.go(Tab.Chats)
         open == "calls" -> nav.go(Tab.Calls)
         open == "contacts" -> nav.go(Tab.Contacts)
+        open == "agents" -> nav.go(Tab.Agents)
+        open.startsWith("agent:") || open.startsWith("agent-profile:") -> {
+            store.refreshAgents()
+            val want = open.substringAfter(':')
+            val agent = store.agents.value.let { list -> if (want == "first") list.firstOrNull() else list.firstOrNull { it.id == want } }
+            when {
+                agent == null -> store.toast("No agent to open")
+                open.startsWith("agent:") -> store.openAgentChat(agent.id)?.let { nav.openChat(it.id) }
+                else -> { nav.go(Tab.Agents); nav.push(Route.AgentProfile(agent.id)) }
+            }
+        }
         open == "settings" -> nav.go(Tab.Settings)
         open == "chat:first" -> first?.let { nav.openChat(it.id) }
         open.startsWith("chat:") -> nav.openChat(open.removePrefix("chat:"))
@@ -238,7 +252,7 @@ private fun MainShell(store: PingsetStore, nav: NavState) {
 }
 
 private val tabIcons: Map<Tab, ImageVector> = mapOf(
-    Tab.Chats to Icons.AutoMirrored.Rounded.Chat, Tab.Calls to Icons.Rounded.Call,
+    Tab.Chats to Icons.AutoMirrored.Rounded.Chat, Tab.Calls to Icons.Rounded.Call, Tab.Agents to Icons.Rounded.SmartToy,
     Tab.Contacts to Icons.Rounded.Contacts, Tab.Settings to Icons.Rounded.Settings,
 )
 
@@ -247,6 +261,7 @@ private fun TabContent(nav: NavState) {
     when (nav.tab) {
         Tab.Chats -> ChatListScreen(nav)
         Tab.Calls -> CallsScreen(nav)
+        Tab.Agents -> AgentsScreen(nav)
         Tab.Contacts -> ContactsScreen(nav)
         Tab.Settings -> SettingsScreen(nav)
     }
@@ -269,7 +284,7 @@ private fun PhoneLayout(nav: NavState) {
                             if (tab == Tab.Chats && unread > 0) Badge(unread)
                         }) { Icon(tabIcons.getValue(tab), tab.label) }
                     },
-                    label = { Text(tab.label, fontSize = 11.sp) },
+                    label = { Text(tab.label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = ping.onAccent, selectedTextColor = ping.accent, indicatorColor = ping.accent,
                         unselectedIconColor = ping.muted, unselectedTextColor = ping.muted,
@@ -362,6 +377,7 @@ fun RouteScreen(route: Route, nav: NavState) {
         is Route.ChatSearch -> ChatSearchScreen(route.chatId, nav)
         is Route.Starred -> StarredScreen(route.chatId, route.pinned, nav)
         is Route.SharedMedia -> SharedMediaScreen(route.chatId, nav)
+        is Route.AgentProfile -> AgentProfileScreen(route.agentId, nav)
         Route.NewChat -> NewChatScreen(nav)
         Route.NewGroup -> NewGroupScreen(nav)
         is Route.Viewer -> ViewerScreen(route.chatId, route.mediaId, nav)

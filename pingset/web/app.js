@@ -1,6 +1,8 @@
 // Pingset Web Application Bootstrap & State Coordinator
 
 import {
+  agentBadge,
+  agentStatusText,
   api,
   clearToken,
   escapeHtml,
@@ -24,20 +26,23 @@ import {
   showIncomingCall,
 } from './ui-calls.js';
 import { renderSettingsView, setSettingsTab } from './ui-settings.js';
+import { loadAgents, openAgentProfile, refreshAgentProfile, renderAgentsView } from './ui-agents.js';
 import { closeModal, isModalOpen, openCommandPalette } from './ui-modals.js';
 
 const state = {
   user: null,
   authStatus: { has_users: true, registration_open: false, invite_required: true },
-  view: 'chats', // chats | calls | contacts | storage | settings
+  view: 'chats', // chats | calls | contacts | agents | storage | settings
   chats: [],
   activeChatId: null,
   messagesByChat: {},
   hasMoreByChat: {},
   users: [],
+  agents: [], // from GET /agents
   calls: [],
   stickerPacks: [],
   typingByChat: {}, // chatId -> [displayName]
+  agentStatus: {}, // agent user id -> latest agent.status event
   wsStatus: 'closed',
   accountMenuOpen: false,
   contactsSearch: '',
@@ -257,6 +262,7 @@ const ctx = {
   upsertMessage,
   handleMessageDeleted,
   logout,
+  openAgentProfile: (agentId) => openAgentProfile(agentId, ctx),
 };
 
 // --- Topbar & Contacts view ---
@@ -290,6 +296,9 @@ function renderTopbar() {
         </button>
         <button class="nav-tab ${state.view === 'contacts' ? 'active' : ''}" data-nav="contacts">
           ${icon('users', 15)} <span>Contacts</span>
+        </button>
+        <button class="nav-tab ${state.view === 'agents' ? 'active' : ''}" data-nav="agents">
+          ${icon('bot', 15)} <span>Agents</span>
         </button>
         <button class="nav-tab ${state.view === 'storage' ? 'active' : ''}" data-nav="storage">
           ${icon('database', 15)} <span>Storage</span>
@@ -388,22 +397,31 @@ function renderContactsView(container) {
                   (u) => `
                 <div class="list-card">
                   <div class="list-card-left">
-                    ${renderAvatar(u.display_name || u.email, u.avatar_url, { size: 42, online: Boolean(u.online) })}
+                    ${renderAvatar(u.display_name || u.email, u.avatar_url, { size: 42, online: u.kind === 'agent' ? null : Boolean(u.online) })}
                     <div>
                       <div class="list-card-title">
                         ${escapeHtml(u.display_name || u.email)}
+                        ${agentBadge(u.kind)}
                         ${u.is_blocked ? '<span class="badge badge-danger">Blocked</span>' : ''}
                       </div>
                       <div class="list-card-sub">
-                        ${escapeHtml(u.about || u.email || '')}
-                        ${!u.online && u.last_seen ? ` · Last seen ${formatShortDate(u.last_seen)}` : u.online ? ' · Online' : ''}
+                        ${
+                          u.kind === 'agent'
+                            ? escapeHtml(agentStatusText(state.agentStatus[u.id] || u.agent))
+                            : `${escapeHtml(u.about || u.email || '')}
+                        ${!u.online && u.last_seen ? ` · Last seen ${formatShortDate(u.last_seen)}` : u.online ? ' · Online' : ''}`
+                        }
                       </div>
                     </div>
                   </div>
                   <div class="list-card-actions">
                     <button class="btn btn-sm btn-primary" data-msg-uid="${escapeHtml(u.id)}">${icon('chat', 14)} Message</button>
-                    <button class="icon-btn" data-call-uid="${escapeHtml(u.id)}" data-call-type="voice" title="Voice Call">${icon('phone', 16)}</button>
-                    <button class="icon-btn" data-call-uid="${escapeHtml(u.id)}" data-call-type="video" title="Video Call">${icon('video', 16)}</button>
+                    ${
+                      u.kind === 'agent'
+                        ? ''
+                        : `<button class="icon-btn" data-call-uid="${escapeHtml(u.id)}" data-call-type="voice" title="Voice Call">${icon('phone', 16)}</button>
+                    <button class="icon-btn" data-call-uid="${escapeHtml(u.id)}" data-call-type="video" title="Video Call">${icon('video', 16)}</button>`
+                    }
                     <button class="btn btn-xs ${u.is_blocked ? '' : 'btn-danger'}" data-toggle-block="${escapeHtml(u.id)}" data-blocked="${u.is_blocked ? '1' : '0'}">
                       ${u.is_blocked ? 'Unblock' : 'Block'}
                     </button>
@@ -483,6 +501,7 @@ function switchView(nextView) {
   state.accountMenuOpen = false;
   if (nextView === 'calls') refreshCalls();
   if (nextView === 'contacts') loadUsers();
+  if (nextView === 'agents') loadAgents(ctx);
   if (nextView === 'storage') setSettingsTab('storage');
   render();
 }
@@ -499,6 +518,8 @@ function render(opts = {}) {
     renderCallsView(workspace, ctx);
   } else if (state.view === 'contacts') {
     renderContactsView(workspace);
+  } else if (state.view === 'agents') {
+    renderAgentsView(workspace, ctx);
   } else if (state.view === 'storage') {
     renderSettingsView(workspace, ctx, { initialTab: 'storage' });
   } else if (state.view === 'settings') {
@@ -700,6 +721,8 @@ function bindWebSocketEvents() {
   ws.on('message.new', ({ message }) => {
     if (!message) return;
     upsertMessage(message, { scroll: true });
+    if (state.view === 'agents') render();
+    refreshAgentProfile(message.sender_id, ctx); // no-op unless that agent's profile is open
     if (message.sender_id !== state.user?.id) {
       if (message.chat_id === state.activeChatId && document.visibilityState === 'visible') {
         if (state.prefs.read_receipts !== false) {
@@ -751,6 +774,13 @@ function bindWebSocketEvents() {
     if (state.view === 'chats' && state.activeChatId === chat_id) render();
   });
 
+  ws.on('agent.status', (event) => {
+    if (!event.user_id) return;
+    state.agentStatus[event.user_id] = event;
+    if (['chats', 'contacts', 'agents'].includes(state.view)) render();
+    refreshAgentProfile(event.user_id, ctx);
+  });
+
   ws.on('chat.update', ({ chat }) => {
     if (chat) upsertChat(chat);
   });
@@ -786,7 +816,7 @@ async function bootAuthenticated(user) {
 
   render();
   ws.connect();
-  await Promise.all([loadChats(), loadUsers(), loadStickerPacks(), refreshCalls()]);
+  await Promise.all([loadChats(), loadUsers(), loadAgents(ctx), loadStickerPacks(), refreshCalls()]);
   if (!state.activeChatId && state.chats.length > 0 && window.innerWidth > 768) {
     const first = state.chats.find((c) => !c.archived) || state.chats[0];
     if (first) selectChat(first.id);

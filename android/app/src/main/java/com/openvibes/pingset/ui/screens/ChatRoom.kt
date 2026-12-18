@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,11 +78,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -112,6 +113,13 @@ import com.openvibes.pingset.data.formatDayDivider
 import com.openvibes.pingset.data.lastSeenText
 import com.openvibes.pingset.data.parseIso
 import com.openvibes.pingset.data.previewText
+import com.openvibes.pingset.data.AgentStatus
+import com.openvibes.pingset.data.Card
+import com.openvibes.pingset.data.Member
+import com.openvibes.pingset.data.agentHeaderLine
+import com.openvibes.pingset.data.pressedText
+import com.openvibes.pingset.data.statusLookup
+import com.openvibes.pingset.data.workingAgents
 import com.openvibes.pingset.data.replyPreview
 import com.openvibes.pingset.data.typingText
 import com.openvibes.pingset.data.avatarColorFor
@@ -171,6 +179,7 @@ fun buildChatItems(messages: List<Message>, isGroup: Boolean, myId: String, now:
         val newDay = prev == null || dayKey(prev.createdAt) != dayKey(m.createdAt)
         if (newDay) out.add(DayItem(formatDayDivider(m.createdAt, now), dayKey(m.createdAt)?.toString() ?: m.id))
         fun sameCluster(a: Message?, b: Message) = a != null && a.senderId == b.senderId && a.kind != "system" && a.kind != "call" && b.kind != "system" && b.kind != "call" &&
+            !a.note && !b.note &&
             dayKey(a.createdAt) == dayKey(b.createdAt)
         val firstInCluster = !sameCluster(prev, m)
         val lastInCluster = !sameCluster(next, m) || (next != null && dayKey(next.createdAt) != dayKey(m.createdAt))
@@ -189,6 +198,7 @@ class MessageCallbacks(
     val onReact: (Message, String) -> Unit,
     val onRetry: (Message) -> Unit,
     val onJumpToReply: (String) -> Unit,
+    val onPress: (Message, String) -> Unit,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -200,6 +210,7 @@ fun ChatRoomScreen(chatId: String, jumpTo: String?, nav: NavState) {
     val state by store.chatState.collectAsState()
     val me by store.me.collectAsState()
     val users by store.users.collectAsState()
+    val agents by store.agents.collectAsState()
     val loadingSet by store.loadingChats.collectAsState()
     val errors by store.chatErrors.collectAsState()
     val pinnedMap by store.pinned.collectAsState()
@@ -213,6 +224,9 @@ fun ChatRoomScreen(chatId: String, jumpTo: String?, nav: NavState) {
     val loadingOlder = chatId in loadingSet
     val typing = typingText(state, chatId, chat?.isGroup == true)
     val peerBlocked = chat?.peer(myId)?.let { p -> users.firstOrNull { it.id == p.userId }?.isBlocked } == true
+    val statusOf = statusLookup(state.agentStatus, agents, users)
+    val working = chat?.let { workingAgents(it, myId, statusOf) }.orEmpty()
+    val agentLine = chat?.let { agentHeaderLine(it, myId, statusOf, working.size) }
 
     DisposableEffect(chatId) {
         store.enterChat(chatId)
@@ -224,9 +238,11 @@ fun ChatRoomScreen(chatId: String, jumpTo: String?, nav: NavState) {
         wasForeground = foreground
     }
 
-    var text by rememberSaveable(chatId) { mutableStateOf("") }
+    // Kept in the store per chat, so it survives leaving the chat and live updates.
+    var text by remember(chatId) { mutableStateOf(store.draft(chatId)) }
     var replyTo by remember(chatId) { mutableStateOf<Message?>(null) }
     var editing by remember(chatId) { mutableStateOf<Message?>(null) }
+    LaunchedEffect(chatId) { store.prefills.collect { (id, t) -> if (id == chatId) { editing = null; text = t } } }
     var actionsFor by remember { mutableStateOf<Message?>(null) }
     var deleteFor by remember { mutableStateOf<Message?>(null) }
     var forwardOf by remember { mutableStateOf<Message?>(null) }
@@ -326,11 +342,13 @@ fun ChatRoomScreen(chatId: String, jumpTo: String?, nav: NavState) {
             onReact = { m, e -> store.react(m, e) },
             onRetry = { m -> if (m.localState == LocalState.Failed) store.retrySend(m) },
             onJumpToReply = { id -> scope.launch { jumpToMessage(id) } },
+            onPress = { m, buttonId -> store.pressButton(m, buttonId) },
         )
     }
 
     Column(Modifier.fillMaxSize().background(ping.bg).imePadding()) {
-        ChatHeader(chat, myId, typing, nav, onBack = { nav.pop() })
+        ChatHeader(chat, myId, typing, agentLine, nav, onBack = { nav.pop() })
+        if (chat != null && working.isNotEmpty()) AgentStrip(chat, working)
         ConnectionBanner(wsStatus)
         val pinned = pinnedMap[chatId].orEmpty()
         if (pinned.isNotEmpty()) {
@@ -404,18 +422,18 @@ fun ChatRoomScreen(chatId: String, jumpTo: String?, nav: NavState) {
         } else {
             Composer(
                 text = text,
-                onText = { text = it; store.onComposerChanged(chatId, it) },
+                onText = { text = it; if (editing == null) store.setDraft(chatId, it); store.onComposerChanged(chatId, it) },
                 replyTo = replyTo, editing = editing, enabled = canWrite,
                 modifier = Modifier.navigationBarsPadding(),
                 actions = ComposerActions(
                     onSend = {
                         val e = editing
-                        if (e != null) { store.editMessage(e, text); editing = null; text = "" }
-                        else { store.sendText(chatId, text, replyTo); text = ""; replyTo = null; store.stopTyping(chatId) }
+                        if (e != null) { store.editMessage(e, text); editing = null; text = store.draft(chatId) }
+                        else { store.sendText(chatId, text, replyTo); text = ""; store.setDraft(chatId, ""); replyTo = null; store.stopTyping(chatId) }
                     },
                     onAttach = { showAttach = true },
                     onSticker = { showStickers = true },
-                    onCancelContext = { if (editing != null) text = ""; editing = null; replyTo = null },
+                    onCancelContext = { if (editing != null) text = store.draft(chatId); editing = null; replyTo = null },
                     onVoice = { file, ms -> store.sendMedia(chatId, Uri.fromFile(file), "", replyTo, forceKind = "audio", durationMs = ms); replyTo = null },
                     hasMicPermission = { androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED },
                     requestMicPermission = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
@@ -474,12 +492,14 @@ fun ChatRoomScreen(chatId: String, jumpTo: String?, nav: NavState) {
 // ----------------------------------------------------------------------------- header
 
 @Composable
-private fun ChatHeader(chat: Chat?, myId: String, typing: String?, nav: NavState, onBack: () -> Unit) {
+private fun ChatHeader(chat: Chat?, myId: String, typing: String?, agentLine: String?, nav: NavState, onBack: () -> Unit) {
     val callStarter = rememberCallStarter()
     val peer = chat?.peer(myId)
+    val peerIsAgent = peer?.isAgent == true
     val subtitle = when {
         chat == null -> ""
         typing != null -> typing
+        agentLine != null -> agentLine
         chat.isGroup -> {
             val online = chat.members.count { it.online && it.userId != myId }
             "${chat.members.size} members" + if (online > 0) ", $online online" else ""
@@ -496,20 +516,49 @@ private fun ChatHeader(chat: Chat?, myId: String, typing: String?, nav: NavState
             Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(enabled = chat != null) { nav.push(Route.ChatInfo(chat!!.id)) }.padding(vertical = 4.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(chat?.name ?: "?", chat?.id.orEmpty(), chat?.avatarUrl ?: peer?.avatarUrl, 38.dp, online = if (chat != null && !chat.isGroup && peer != null) peer.online else null)
+            Avatar(chat?.name ?: "?", chat?.id.orEmpty(), chat?.avatarUrl ?: peer?.avatarUrl, 38.dp, online = if (chat != null && !chat.isGroup && peer != null && !peerIsAgent) peer.online else null)
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(chat?.name ?: "Chat", color = ping.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle.isNotEmpty()) Text(subtitle, color = if (typing != null || peer?.online == true) ping.accent else ping.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotEmpty()) Text(subtitle, color = if (typing != null || (peer?.online == true && !peerIsAgent)) ping.accent else ping.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (chat != null) {
-            IconButton(onClick = { callStarter(chat, false) }) { Icon(Icons.Rounded.Call, "Voice call", tint = ping.text) }
-            IconButton(onClick = { callStarter(chat, true) }) { Icon(Icons.Rounded.Videocam, "Video call", tint = ping.text) }
+            // Agents can't take calls (CONTRACT §10).
+            if (peer != null && peerIsAgent) {
+                IconButton(onClick = { nav.push(Route.AgentProfile(peer.userId)) }) { Icon(Icons.Rounded.SmartToy, "Agent profile", tint = ping.text) }
+            } else {
+                IconButton(onClick = { callStarter(chat, false) }) { Icon(Icons.Rounded.Call, "Voice call", tint = ping.text) }
+                IconButton(onClick = { callStarter(chat, true) }) { Icon(Icons.Rounded.Videocam, "Video call", tint = ping.text) }
+            }
             IconButton(onClick = { nav.push(Route.ChatInfo(chat.id)) }) { Icon(Icons.Rounded.Info, "Chat info", tint = ping.text) }
         }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(ping.border))
+}
+
+/** Under the header while an agent is working in this chat: its line and a Stop button. */
+@Composable
+private fun AgentStrip(chat: Chat, working: List<Pair<Member, AgentStatus>>) {
+    val store = LocalStore.current
+    val scope = rememberCoroutineScope()
+    working.forEach { (member, status) -> androidx.compose.runtime.key(member.userId) {
+        var stopping by remember(status) { mutableStateOf(false) }
+        Row(
+            Modifier.fillMaxWidth().background(ping.elevated).padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AgentDot("working")
+            Spacer(Modifier.width(8.dp))
+            val who = if (chat.isGroup) "${member.displayName}: " else ""
+            Text(who + status.line.ifBlank { "Working…" }, color = ping.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            TextButton(enabled = !stopping, onClick = {
+                stopping = true
+                scope.launch { if (!store.agentAction(member.userId, "stop", "Asked the agent to stop", chatId = chat.id)) stopping = false }
+            }) { Text("Stop", color = if (stopping) ping.muted else ping.danger, fontWeight = FontWeight.SemiBold) }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(ping.border))
+    } }
 }
 
 // ----------------------------------------------------------------------------- rows
@@ -573,6 +622,13 @@ private fun MessageRow(item: MsgItem, chat: Chat?, myId: String, highlighted: Bo
     val mine = m.senderId == myId
     val isGroup = chat?.isGroup == true
 
+    if (m.note && !m.deletedForAll) {
+        Text(
+            m.body, color = ping.muted, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 32.dp),
+        )
+        return
+    }
     if (m.kind == "system" || m.kind == "call") {
         Box(Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp), contentAlignment = Alignment.Center) {
             Text(
@@ -604,7 +660,7 @@ private fun MessageRow(item: MsgItem, chat: Chat?, myId: String, highlighted: Bo
             }
         }
         Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 310.dp)) {
-            Bubble(m, mine, item, cb)
+            Bubble(m, mine, item, cb, m.card?.let { pressedText(it, chat, myId) })
             if (m.reactions.isNotEmpty()) {
                 FlowRow(Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     m.reactions.forEach { r ->
@@ -626,7 +682,7 @@ private fun MessageRow(item: MsgItem, chat: Chat?, myId: String, highlighted: Bo
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: Message, mine: Boolean, item: MsgItem, cb: MessageCallbacks) {
+private fun Bubble(m: Message, mine: Boolean, item: MsgItem, cb: MessageCallbacks, pressedLine: String?) {
     val isSticker = m.kind == "sticker" && !m.deletedForAll
     val shape = RoundedCornerShape(
         topStart = 14.dp, topEnd = 14.dp,
@@ -660,8 +716,11 @@ private fun Bubble(m: Message, mine: Boolean, item: MsgItem, cb: MessageCallback
                 }
             }
         }
+        val card = m.card
         if (m.deletedForAll) {
             Text("🚫 This message was deleted", color = ping.muted, fontSize = 14.sp, fontStyle = FontStyle.Italic)
+        } else if (card != null) {
+            CardContent(card, pressedLine, enabled = !m.isLocal) { buttonId -> cb.onPress(m, buttonId) }
         } else {
             when (m.kind) {
                 "image" -> ImageContent(m, onClick = { cb.onOpenMedia(m) })
@@ -697,6 +756,48 @@ private fun Bubble(m: Message, mine: Boolean, item: MsgItem, cb: MessageCallback
                 }
             }
         }
+    }
+}
+
+/** An agent's card: title, text, buttons; a single-use card locks once pressed (as on the web). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CardContent(card: Card, pressedLine: String?, enabled: Boolean, onPress: (String) -> Unit) {
+    Column(Modifier.widthIn(min = 200.dp)) {
+        if (card.title.isNotBlank()) Text(card.title, color = ping.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (card.text.isNotBlank()) Text(linkified(card.text, ping.accent), color = ping.text, fontSize = 15.sp, lineHeight = 20.sp)
+        FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            card.buttons.forEach { b ->
+                val chosen = card.pressed?.buttonId == b.id
+                val shape = RoundedCornerShape(6.dp)
+                val fill = if (b.style == "primary") ping.accent else ping.surface
+                val ink = when {
+                    b.style == "primary" -> ping.onAccent
+                    b.style == "danger" -> ping.danger
+                    else -> ping.text
+                }
+                val edge = when {
+                    chosen -> ping.accent
+                    b.style == "danger" -> ping.danger.copy(alpha = 0.6f)
+                    else -> ping.border
+                }
+                val clickable = enabled && !card.locked
+                Row(
+                    Modifier.clip(shape).background(fill).border(1.dp, edge, shape)
+                        .clickable(enabled = clickable) { onPress(b.id) }
+                        .alpha(if (card.locked && !chosen) 0.45f else 1f)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (chosen) {
+                        Icon(Icons.Rounded.Check, null, tint = ink, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(b.label, color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (pressedLine != null) Text(pressedLine, color = ping.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

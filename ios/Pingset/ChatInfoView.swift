@@ -34,8 +34,12 @@ struct ChatInfoView: View {
                             Text(u.about).font(.subheadline).foregroundStyle(C.text)
                         }
                         HStack(spacing: 12) {
-                            pill("Voice", "phone") { Task { await calls.start(chat: chat, video: false) } }
-                            pill("Video", "video") { Task { await calls.start(chat: chat, video: true) } }
+                            if let agent = store.peerAgent(chat) {
+                                pill("Profile", "cpu") { Nav.shared.agentProfile = agent.userId }
+                            } else {
+                                pill("Voice", "phone") { Task { await calls.start(chat: chat, video: false) } }
+                                pill("Video", "video") { Task { await calls.start(chat: chat, video: true) } }
+                            }
                             Button { searching = true } label: { pillLabel("Search", "magnifyingglass") }.buttonStyle(.plain)
                         }
                         .padding(.top, 6)
