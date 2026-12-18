@@ -8,7 +8,7 @@
 No cloud, no telemetry, no open ports.</p>
 
 <p align="center">
-  <a href="https://openvibes.github.io/pingset/"><b>Website</b></a> ·
+  <a href="https://pingset.servewell.site/"><b>Website</b></a> ·
   <a href="https://github.com/OpenVibes/pingset/releases/latest">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
