@@ -138,9 +138,18 @@ Every client talks to the same frozen `/api/v1` contract ([`CONTRACT.md`](CONTRA
 | Platform | How to get it | Details |
 |---|---|---|
 | **Web** | Built into the server (`http://<server>:8850/app/`) | Vanilla ES modules with no build step; full chat, WebRTC calls, files, stickers, storage manager, MCP keys, and admin UI |
-| **Android** | [Download `Pingset-android.apk`](https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-android.apk) | Native Kotlin + Jetpack Compose (`com.openvibes.pingset`, Android 10+ / minSdk 29). Includes a "Stay connected" foreground service for message and call notifications without a cloud push relay |
+| **Android** | [Download `Pingset-android.apk`](https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-android.apk) | Native Kotlin + Jetpack Compose (`com.openvibes.pingset`, Android 10+ / minSdk 29). Notifies messages, calls and agents without any outside push service (see below) |
 | **macOS** | [Download `Pingset-mac.dmg`](https://github.com/OpenVibes/pingset/releases/latest/download/Pingset-mac.dmg) | Native SwiftUI `WKWebView` shell for Apple Silicon and Intel (macOS 14+) with camera/mic call permissions and native file panels. Ad-hoc signed: **right-click → Open** on first launch |
 | **iPhone & iPad** | Build from source with Xcode (`ios/build.sh`) | Native SwiftUI universal app (`com.openvibes.pingset`, iOS 18+): bottom tabs on iPhone, split view on iPad. No App Store build yet. Uses local notifications while active or briefly in the background (no push relay) |
+
+### Notifications on Android
+
+Pingset uses no outside push service (no Google, no relay). The app reads the server's feed (`GET /api/v1/feed`, [CONTRACT §11](CONTRACT.md)) and shows what it finds:
+
+- **Always:** a background check every 15 minutes (Android WorkManager, needs a network). With the app closed, a message, call or agent question shows up within 15 minutes.
+- **Stay connected on** (Settings → Notifications, on by default): instant. A quiet foreground notification keeps the connection to your server open. While the connection is down, the app reads the feed every 15 seconds, and it catches up once after every reconnect.
+
+Muted chats stay silent. Calls ring on the **Calls** channel with a full-screen alert. Each agent gets its own channel under **Agents** in Android's notification settings, so you can mute one agent or make it silent; "<agent> needs you" arrives there with the agent's question and a Reply button. A message is never shown twice, even if both the connection and the feed delivered it.
 
 ## Settings
 

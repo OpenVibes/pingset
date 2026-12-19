@@ -12,16 +12,23 @@ import androidx.core.content.ContextCompat
 import com.openvibes.pingset.MainActivity
 import com.openvibes.pingset.PingsetApp
 import com.openvibes.pingset.R
+import com.openvibes.pingset.data.ApiException
 import com.openvibes.pingset.data.Phase
 import com.openvibes.pingset.data.PingsetStore
 import com.openvibes.pingset.data.WsStatus
+import com.openvibes.pingset.data.watchFeed
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** "Stay connected": a foreground service whose only job is to keep the process (and its WebSocket) alive. */
+/**
+ * "Stay connected": a foreground service that keeps the process (and its WebSocket) alive. While the socket
+ * is down it reads the feed every 15 seconds, and it catches up from the feed once after every reconnect.
+ */
 class ConnectionService : Service() {
     private var job: Job? = null
+    private var feedJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -36,6 +43,17 @@ class ConnectionService : Service() {
         } catch (_: Exception) {
             stopSelf()
             return START_NOT_STICKY
+        }
+        feedJob?.cancel()
+        val feedSync = (application as PingsetApp).feedSync
+        feedJob = store.scope.launch {
+            watchFeed(store.ws.status.map { it == WsStatus.Open }) {
+                try {
+                    feedSync.run()
+                } catch (_: ApiException) {
+                    // Server unreachable too: the next check tries again.
+                }
+            }
         }
         job?.cancel()
         job = store.scope.launch {
@@ -78,6 +96,7 @@ class ConnectionService : Service() {
 
     override fun onDestroy() {
         job?.cancel()
+        feedJob?.cancel()
         super.onDestroy()
     }
 

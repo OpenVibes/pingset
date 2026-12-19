@@ -423,6 +423,9 @@ def register_agent_routes(
             "UPDATE agents SET state = ?, line = ?, status_chat_id = ?, status_at = ? WHERE user_id = ?",
             (payload.state, payload.line, payload.chat_id, now, agent_id),
         )
+        # Repeating the same needs_you (same line) is not news; a new question is.
+        if payload.state == "needs_you" and (bot["state"], bot["line"]) != ("needs_you", payload.line):
+            service.feed.on_agent_needs_you(agent_id, payload.line, payload.chat_id, agents.allowed_ids(bot))
         event = {
             "type": "agent.status",
             "user_id": agent_id,

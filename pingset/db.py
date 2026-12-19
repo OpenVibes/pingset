@@ -230,6 +230,17 @@ CREATE TABLE IF NOT EXISTS bot_updates (
     created_at TEXT NOT NULL
 );
 
+-- Feed (CONTRACT §11): one row per event per person; message and call rows point at the live record.
+CREATE TABLE IF NOT EXISTS feed_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    chat_id TEXT,
+    ref_id TEXT,
+    agent_json TEXT,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_api_keys_token_hash ON api_keys(token_hash);
@@ -243,6 +254,7 @@ CREATE INDEX IF NOT EXISTS idx_calls_chat_started ON calls(chat_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_activity_user_created ON activity_log(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_agents_owner ON agents(owner_id);
 CREATE INDEX IF NOT EXISTS idx_bot_updates_agent ON bot_updates(agent_id, seq);
+CREATE INDEX IF NOT EXISTS idx_feed_user_seq ON feed_events(user_id, seq);
 """
 
 # Columns added after 0.1.1. ALTER TABLE keeps databases made by older servers working.
@@ -281,6 +293,11 @@ class Database:
                 existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
                 if column not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
+            # Feed seq 1 is never used, so a client that got cursor 1 on an empty feed still sees the first event.
+            conn.execute(
+                "INSERT INTO sqlite_sequence(name, seq) SELECT 'feed_events', 1 "
+                "WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'feed_events')"
+            )
             conn.commit()
         finally:
             conn.close()

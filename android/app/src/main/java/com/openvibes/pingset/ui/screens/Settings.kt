@@ -1,6 +1,7 @@
 package com.openvibes.pingset.ui.screens
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -318,14 +319,19 @@ fun NotificationsScreen(nav: NavState) {
             }
         }
         SectionLabel("Staying connected")
-        SwitchRow("Stay connected", "Keeps Pingset connected to your server in the background, so messages and calls arrive even when the app is closed. Shows a quiet notification while on. There is no push relay — this is how a self-hosted app stays reachable.", prefs.stayConnected) { v ->
+        SwitchRow("Stay connected", "Instant notifications while this is on; otherwise every 15 minutes. Keeps a connection to your server open and shows a quiet notification while on.", prefs.stayConnected) { v ->
             store.prefsStore.update { it.copy(stayConnected = v) }
         }
         SectionLabel("Alerts")
         SwitchRow("Message notifications", "A notification for each new message, with a quick reply", prefs.notifyMessages) { v -> store.prefsStore.update { it.copy(notifyMessages = v) } }
         SwitchRow("Show message text", "Turn off to show only “New message”", prefs.notifyPreview, enabled = prefs.notifyMessages) { v -> store.prefsStore.update { it.copy(notifyPreview = v) } }
         SwitchRow("Incoming calls", "Ring with a full-screen alert", prefs.notifyCalls) { v -> store.prefsStore.update { it.copy(notifyCalls = v) } }
-        Text("Muted chats stay silent. You can mute a chat from its info page or by long-pressing it in the list.", color = ping.muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+        if (Build.VERSION.SDK_INT >= 34 && !ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) {
+            SettingRow(Icons.Rounded.Notifications, "Allow full-screen calls", "Android blocks the full-screen ringing alert for Pingset", onClick = {
+                ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            })
+        }
+        Text("Muted chats stay silent. You can mute a chat from its info page or by long-pressing it in the list. Each agent has its own channel under Agents in the system settings.", color = ping.muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
         SettingRow(Icons.Rounded.Notifications, "System notification settings", "Sounds, vibration and channels", onClick = {
             ctx.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         })

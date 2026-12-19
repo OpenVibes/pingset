@@ -10,7 +10,7 @@ contract in [`CONTRACT.md`](../CONTRACT.md). Neither app changes the server.
 | Id | `com.openvibes.pingset` | `com.openvibes.pingset` |
 | Build | `android/build.sh test\|debug\|release` → `android/dist/Pingset-<ver>.apk` | `ios/build.sh sim\|device\|run [udid]` (xcodegen `project.yml`) |
 | WebRTC | `io.getstream:stream-webrtc-android` | `WebRTC` xcframework (SPM `stasel/WebRTC`) |
-| Version | 0.2.0 (versionCode 3) | 0.2.0 (build 2) |
+| Version | 0.3.0 (versionCode 4) | 0.2.0 (build 2) |
 
 The `mobile/` Flutter client is superseded by these two.
 
@@ -120,10 +120,22 @@ Copy `pingset/web/webrtc.js` exactly:
 ## Notifications
 
 No push service (self-hosted, no Google/Apple relay).
-- Android: a foreground service "Stay connected" (on by default, switch in Settings)
-  keeps the WebSocket open and posts message notifications (channel `messages`, reply
-  action, grouped per chat, muted chats silent) and incoming calls as full-screen intent
-  notifications (channel `calls`, accept/decline). POST_NOTIFICATIONS asked on first run.
+- Android 0.3.0 reads the feed (`GET /api/v1/feed`, CONTRACT §11) the way Idlebeat does:
+  - `FeedWorker` (WorkManager, periodic, 15 minutes, network required) reads the feed from
+    the saved cursor while signed in. The cursor is set at sign-in, so old news isn't replayed.
+  - "Stay connected" (foreground service, on by default) keeps the WebSocket open; while
+    the socket is down it reads the feed every 15 seconds, and it catches up once after
+    every reconnect (`watchFeed` in `data/Feed.kt`).
+  - Feed events are turned into the same events the WebSocket sends and go through the
+    same `Notifier` code. `SeenFilter` (saved across restarts) tracks message and call ids,
+    so nothing shows twice; a live `needs_you` cancels the one matching feed event.
+- Channels: `messages` (reply action, grouped per chat, muted chats silent); `calls`
+  ("Calls", full-screen intent while ringing, Answer opens the call screen, Decline
+  declines); group "Agents" with one channel per agent (`agent_<user_id>`, named after the
+  agent, made as agents appear, never deleted by the app). An agent's messages use its
+  channel; `needs_you` posts "<agent> needs you" with the status line and a Reply action.
+  POST_NOTIFICATIONS asked on first run; on Android 14+ Settings → Notifications links to
+  the full-screen permission when it's off.
 - iOS: local notifications for messages and calls while the app is running or briefly
   in the background; say in Settings that iOS can't keep the connection open in the
   background without a push service.
@@ -134,9 +146,11 @@ Android `adb shell am start -n com.openvibes.pingset/.MainActivity --es test_ser
 http://10.0.2.2:8851 --es test_email … --es test_password … --es test_open <where>`;
 iOS launch args `-TEST_SERVER … -TEST_EMAIL … -TEST_PASSWORD … -TEST_OPEN <where>`.
 `<where>`: `chats`, `calls`, `contacts`, `settings`, `chat:<chat_id>`, `chat:first`,
-`info:first`, `agents`, `agent:first`, `agent-profile:first`, `storage`, `stickers`, `ai`, `admin`, `profile`, `newgroup`, `call:demo`
-(in-call screen with fake participants, no real media), `incoming:demo`.
+`info:first`, `agents`, `agent:first`, `agent-profile:first`, `storage`, `stickers`, `ai`, `admin`, `profile`, `notifications` (Android),
+`newgroup`, `call:demo` (in-call screen with fake participants, no real media), `incoming:demo`.
 Also `test_theme` / `-TEST_THEME` = dark|midnight|dim.
+Android `--es test_feed 1` runs the feed check once (through `FeedWorker`) and shows
+"Feed checked: N new".
 
 Demo data for screenshots: `scripts/demo-server.sh` runs a throwaway server with made-up
 people and chats on `127.0.0.1:8851`. Never point a test build at the real server.

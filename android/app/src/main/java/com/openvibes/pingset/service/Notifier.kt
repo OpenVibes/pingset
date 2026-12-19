@@ -3,6 +3,7 @@ package com.openvibes.pingset.service
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -17,10 +18,13 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.openvibes.pingset.MainActivity
 import com.openvibes.pingset.R
+import com.openvibes.pingset.data.AgentStatus
 import com.openvibes.pingset.data.CallInfo
 import com.openvibes.pingset.data.Chat
 import com.openvibes.pingset.data.Message
 import com.openvibes.pingset.data.PingsetStore
+import com.openvibes.pingset.data.SeenFilter
+import com.openvibes.pingset.data.User
 import com.openvibes.pingset.data.WsEvent
 import com.openvibes.pingset.data.previewText
 import kotlinx.coroutines.launch
@@ -46,7 +50,7 @@ object Channels {
             }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CALLS, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(CALLS, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Rings when someone calls you"
                 setSound(
                     RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
@@ -69,17 +73,39 @@ object Channels {
                 setShowBadge(false)
             }
         )
+        nm.createNotificationChannelGroup(NotificationChannelGroup(AgentChannels.GROUP_ID, AgentChannels.GROUP_NAME))
+    }
+
+    /** Makes (or renames) the agent's own channel, so each agent can be muted or set silent in Android settings. */
+    fun agent(ctx: Context, agentId: String, displayName: String): String {
+        val id = AgentChannels.id(agentId)
+        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(id, AgentChannels.name(displayName), NotificationManager.IMPORTANCE_HIGH).apply {
+                group = AgentChannels.GROUP_ID
+                description = "Messages and questions from this agent"
+                enableVibration(true)
+            }
+        )
+        return id
     }
 }
 
-/** Turns server events into notifications while the app is not looking at them. */
+/**
+ * Turns server events into notifications while the app is not looking at them. Events come from the
+ * live connection and from the feed (the 15-minute check, or Stay connected while its socket is down);
+ * [seen] keeps them from showing twice.
+ */
 class Notifier(private val ctx: Context, private val store: PingsetStore) {
     private val nm = NotificationManagerCompat.from(ctx)
     private val history = HashMap<String, MutableList<Triple<String, String, Long>>>() // chatId → (sender, text, time)
+    private val seenPrefs = ctx.getSharedPreferences("pingset_seen", Context.MODE_PRIVATE)
+    private val seen = SeenFilter().apply { load(seenPrefs.getString(KEY_SEEN, null)) }
+    private var savedSeen = seen.save()
 
     fun start() {
         Channels.create(ctx)
-        store.scope.launch { store.serverEvents.collect { onEvent(it) } }
+        store.scope.launch { store.serverEvents.collect { show(it, fromFeed = false) } }
+        store.scope.launch { store.agents.collect { list -> list.forEach { Channels.agent(ctx, it.id, it.displayName) } } }
         store.scope.launch {
             store.openChatId.collect { id -> if (id != null && store.inForeground.value) cancelChat(id) }
         }
@@ -91,14 +117,39 @@ class Notifier(private val ctx: Context, private val store: PingsetStore) {
     private fun canPost() =
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun onEvent(e: WsEvent) {
+    /** Must run on the main thread (the store's scope), like the live connection's events. */
+    fun show(e: WsEvent, fromFeed: Boolean) {
+        if (store.me.value == null) return
+        val tracked = e is WsEvent.MessageNew || e is WsEvent.CallRing || e is WsEvent.AgentStatusChanged
+        val first = seen.firstSight(e, fromFeed)
+        if (tracked) saveSeen()
         when (e) {
-            is WsEvent.MessageNew -> onMessage(e.message)
+            is WsEvent.MessageNew -> if (first) onMessage(e.message)
             is WsEvent.ChatRead -> if (e.userId == store.me.value?.id) cancelChat(e.chatId)
-            is WsEvent.CallRing -> onRing(e.call)
+            is WsEvent.CallRing -> if (first) {
+                if (fromFeed) store.offerIncoming(e.call)
+                onRing(e.call)
+            }
             is WsEvent.CallUpdate -> onCallUpdate(e.call)
+            is WsEvent.AgentStatusChanged -> if (first) onNeedsYou(e.userId, e.status, fromFeed) else if (e.status.state != "needs_you") cancelNeedsYou(e.userId)
             else -> {}
         }
+    }
+
+    private fun saveSeen() {
+        val now = seen.save()
+        if (now == savedSeen) return
+        savedSeen = now
+        seenPrefs.edit().putString(KEY_SEEN, now).apply()
+    }
+
+    /** Forget everything shown (sign-out). */
+    fun reset() {
+        seen.clear()
+        savedSeen = ""
+        seenPrefs.edit().remove(KEY_SEEN).apply()
+        history.clear()
+        nm.cancelAll()
     }
 
     // ---------------------------------------------------------------- messages
@@ -115,10 +166,16 @@ class Notifier(private val ctx: Context, private val store: PingsetStore) {
         val list = history.getOrPut(m.chatId) { mutableListOf() }
         list.add(Triple(m.senderName, text, System.currentTimeMillis()))
         while (list.size > 8) list.removeAt(0)
-        postChat(m.chatId, chat)
+        val agent = agentFor(m.senderId, chat)
+        postChat(m.chatId, chat, agent?.let { Channels.agent(ctx, it.id, it.displayName) } ?: Channels.MESSAGES)
     }
 
-    private fun postChat(chatId: String, chat: Chat?) {
+    /** The agent behind [userId], from the agent list or the chat's member list; null for people. */
+    private fun agentFor(userId: String, chat: Chat?): User? =
+        store.agents.value.firstOrNull { it.id == userId }
+            ?: chat?.members?.firstOrNull { it.userId == userId && it.isAgent }?.let { User(id = it.userId, displayName = it.displayName, kind = "agent") }
+
+    private fun postChat(chatId: String, chat: Chat?, channel: String = Channels.MESSAGES) {
         val list = history[chatId] ?: return
         val title = chat?.name?.ifBlank { null } ?: list.lastOrNull()?.first ?: "Pingset"
         val isGroup = chat?.isGroup == true
@@ -134,18 +191,12 @@ class Notifier(private val ctx: Context, private val store: PingsetStore) {
             Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_CHAT, chatId).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val replyInput = RemoteInput.Builder(NotificationReceiver.KEY_REPLY).setLabel("Reply").build()
-        val replyIntent = PendingIntent.getBroadcast(
-            ctx, chatId.hashCode(),
-            Intent(ctx, NotificationReceiver::class.java).setAction(NotificationReceiver.ACTION_REPLY).putExtra(NotificationReceiver.EXTRA_CHAT, chatId),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-        )
         val readIntent = PendingIntent.getBroadcast(
             ctx, chatId.hashCode() + 1,
             Intent(ctx, NotificationReceiver::class.java).setAction(NotificationReceiver.ACTION_READ).putExtra(NotificationReceiver.EXTRA_CHAT, chatId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val n = NotificationCompat.Builder(ctx, Channels.MESSAGES)
+        val n = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setStyle(style)
             .setContentTitle(title)
@@ -155,7 +206,7 @@ class Notifier(private val ctx: Context, private val store: PingsetStore) {
             .setOnlyAlertOnce(false)
             .setGroup(Channels.GROUP_KEY)
             .setColor(0xFF14B8A6.toInt())
-            .addAction(NotificationCompat.Action.Builder(R.drawable.ic_notification, "Reply", replyIntent).addRemoteInput(replyInput).setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setAllowGeneratedReplies(true).build())
+            .addAction(replyAction(chatId))
             .addAction(NotificationCompat.Action.Builder(R.drawable.ic_notification, "Mark as read", readIntent).setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).build())
             .build()
         val summary = NotificationCompat.Builder(ctx, Channels.MESSAGES)
@@ -173,8 +224,20 @@ class Notifier(private val ctx: Context, private val store: PingsetStore) {
         }
     }
 
+    private fun replyAction(chatId: String): NotificationCompat.Action {
+        val replyInput = RemoteInput.Builder(NotificationReceiver.KEY_REPLY).setLabel("Reply").build()
+        val replyIntent = PendingIntent.getBroadcast(
+            ctx, chatId.hashCode(),
+            Intent(ctx, NotificationReceiver::class.java).setAction(NotificationReceiver.ACTION_REPLY).putExtra(NotificationReceiver.EXTRA_CHAT, chatId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        return NotificationCompat.Action.Builder(R.drawable.ic_notification, "Reply", replyIntent).addRemoteInput(replyInput)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setAllowGeneratedReplies(true).build()
+    }
+
     /** Called after an inline reply so the notification shows what was sent. */
     fun appendReply(chatId: String, text: String) {
+        needsYouChats.entries.filter { it.value == chatId }.forEach { cancelNeedsYou(it.key) }
         val list = history[chatId] ?: return
         list.add(Triple("You", text, System.currentTimeMillis()))
         postChat(chatId, store.chatById(chatId))
@@ -187,6 +250,50 @@ class Notifier(private val ctx: Context, private val store: PingsetStore) {
         nm.cancel(chatId.hashCode())
         if (history.isEmpty()) nm.cancel(Channels.SUMMARY_ID)
     }
+
+    // ---------------------------------------------------------------- agents
+
+    private val needsYouChats = HashMap<String, String?>() // agentId → chat the question is in
+
+    private fun onNeedsYou(agentId: String, status: AgentStatus, fromFeed: Boolean) {
+        if (!store.prefsStore.prefs.value.notifyMessages || !canPost()) return
+        // The live connection tells every member of the agent's chats; only people it allows get asked (the feed already checks).
+        if (!fromFeed && store.agents.value.none { it.id == agentId }) return
+        val chatId = status.chatId ?: store.directChatWith(agentId)?.id
+        if (chatId != null && store.inForeground.value && store.openChatId.value == chatId) return
+        val chat = chatId?.let { store.chatById(it) }
+        val name = agentFor(agentId, chat)?.displayName ?: chat?.members?.firstOrNull { it.userId == agentId }?.displayName ?: "Agent"
+        val open = PendingIntent.getActivity(
+            ctx, notifyIdFor(agentId),
+            Intent(ctx, MainActivity::class.java).apply {
+                if (chatId != null) putExtra(MainActivity.EXTRA_OPEN_CHAT, chatId) else putExtra(MainActivity.EXTRA_OPEN_TAB, "agents")
+            }.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val b = NotificationCompat.Builder(ctx, Channels.agent(ctx, agentId, name))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(AgentChannels.needsYouTitle(name))
+            .setContentText(status.line.ifBlank { "Waiting for your answer" })
+            .setStyle(NotificationCompat.BigTextStyle().bigText(status.line.ifBlank { "Waiting for your answer" }))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setColor(0xFF14B8A6.toInt())
+        if (chatId != null) b.addAction(replyAction(chatId))
+        needsYouChats[agentId] = chatId
+        try {
+            nm.notify(notifyIdFor(agentId), b.build())
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun cancelNeedsYou(agentId: String) {
+        needsYouChats.remove(agentId)
+        nm.cancel(notifyIdFor(agentId))
+    }
+
+    private fun notifyIdFor(agentId: String) = "needs_you:$agentId".hashCode()
 
     // ---------------------------------------------------------------- calls
 
@@ -253,4 +360,8 @@ class Notifier(private val ctx: Context, private val store: PingsetStore) {
     }
 
     fun cancelRing() = nm.cancel(Channels.RING_ID)
+
+    private companion object {
+        const val KEY_SEEN = "seen"
+    }
 }

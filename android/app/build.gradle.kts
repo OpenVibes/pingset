@@ -18,8 +18,8 @@ android {
         applicationId = "com.openvibes.pingset"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     val keystorePropsFile = rootProject.file("keystore/keystore.properties")
@@ -92,6 +92,7 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.webrtc)
+    implementation(libs.work.runtime.ktx)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

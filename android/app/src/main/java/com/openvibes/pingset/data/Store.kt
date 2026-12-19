@@ -290,7 +290,7 @@ class PingsetStore(val app: Application) : CallHost {
             is WsEvent.Presence -> {
                 _users.update { list -> list.map { if (it.id == e.userId) it.copy(online = e.online, lastSeen = e.lastSeen ?: it.lastSeen) else it } }
             }
-            is WsEvent.CallRing -> onCallRing(e.call)
+            is WsEvent.CallRing -> offerIncoming(e.call)
             is WsEvent.CallUpdate -> onCallUpdate(e.call)
             is WsEvent.CallSignal -> callManager.handleSignal(e.callId, e.fromUserId, e.signalType, e.payload)
             else -> {}
@@ -917,7 +917,8 @@ class PingsetStore(val app: Application) : CallHost {
         }
     }
 
-    private fun onCallRing(call: CallInfo) {
+    /** A ringing call from the live connection or the feed becomes the incoming call, unless I'm busy. */
+    fun offerIncoming(call: CallInfo) {
         if (call.isTerminal || call.callerId == myId) return
         if (callManager.state.value.call != null) return
         _incoming.value = call

@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.openvibes.pingset.service.FeedWorker
 import com.openvibes.pingset.ui.PingsetRoot
 import com.openvibes.pingset.ui.StartupIntent
 
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private fun readIntent(i: Intent?): StartupIntent? {
         i ?: return null
         val debug = BuildConfig.DEBUG
+        if (debug && i.getStringExtra("test_feed") != null) FeedWorker.runOnce(this)
         val s = StartupIntent(
             openChatId = i.getStringExtra(EXTRA_OPEN_CHAT),
             openTab = i.getStringExtra(EXTRA_OPEN_TAB),

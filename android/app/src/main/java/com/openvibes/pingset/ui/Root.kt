@@ -198,6 +198,7 @@ private suspend fun handleStartup(store: PingsetStore, nav: NavState, s: Startup
         open == "profile" -> { nav.go(Tab.Settings); nav.push(Route.Profile) }
         open == "appearance" -> { nav.go(Tab.Settings); nav.push(Route.Appearance) }
         open == "privacy" -> { nav.go(Tab.Settings); nav.push(Route.Privacy) }
+        open == "notifications" -> { nav.go(Tab.Settings); nav.push(Route.Notifications) }
         open == "newgroup" -> { nav.go(Tab.Chats); nav.push(Route.NewGroup) }
         open == "newchat" -> { nav.go(Tab.Chats); nav.push(Route.NewChat) }
         open == "call:demo" -> store.callManager.startDemo(true)

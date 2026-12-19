@@ -442,6 +442,10 @@ class Api(
     suspend fun declineCall(id: String) = call(CallEnvelope.serializer(), "POST", "/calls/${enc(id)}/decline").call
     suspend fun endCall(id: String) = call(CallEnvelope.serializer(), "POST", "/calls/${enc(id)}/end").call
 
+    // ------------------------------------------------------------ feed (CONTRACT §11)
+
+    suspend fun feed(since: Long?) = call(FeedPage.serializer(), "GET", "/feed", mapOf("since" to since?.toString()))
+
     // ------------------------------------------------------------ downloads
 
     /** Downloads a (signed) media URL to [dest]; returns [dest]. */

@@ -197,3 +197,23 @@ A `psb_` key works only on `/api/v1/bot/*`; every other `/api/v1` route answers 
 - `POST /api/v1/agents/{agent_id}/action` `{ action: "stop"|"undo"|"new_conversation", value?: str (≤ 200), chat_id?: str }` → `{ ok: true }` (people only: the owner and allowed people; others 403; a disabled agent 404). `chat_id`, when given, must be a chat the caller and the agent are both in (else 400). Delivered to the bot as an update `type: "action"` + `{ action, value, user_id, chat_id }`. Rate limit 30 a minute per person.
 - **Profile shape used by PingBuddy** (clients render it when `profile.instructions` or `profile.memory` is a string; any other shape is shown as a plain key/value list): `{ name, role, instructions (Markdown), memory (Markdown, one fact per "- " line), skills: [str], runs_on: { agent, model, effort, folder }, schedules: [{ title, schedule_text, next_run_at }], history: [{ commit, subject, at, files: [str] }], updated_at }`.
 - Clients: a chat whose other member is an agent offers no call buttons (calls to agents are refused with 400 anyway).
+
+## 11. Feed and background notifications (additive, Pingset Agents step 5)
+
+Phones need to hear about messages, calls and agents while the app is closed and the WebSocket is down. It works the
+way Idlebeat does: the app reads a feed from this server, every 15 minutes in the background, and every 15 seconds
+while **Stay connected** is on and its WebSocket is down. No outside push service is used.
+
+**Feed.** `GET /api/v1/feed?since=<seq>` (session or `psk_`) → `{ seq, events: [ { seq, at, type, chat_id, message?, call?, agent? } ], more }`, oldest first, at most 200 per call (`more: true` when there are more).
+- `type: "message"`: a new message in one of the caller's chats, not sent by the caller (`message` = the full message object). Messages in chats the caller muted are left out.
+- `type: "call"`: a call ringing for the caller (`call` object); only while it rings.
+- `type: "agent"`: an agent the caller may talk to changed to `needs_you` (`agent: { user_id, state, line, chat_id }`). Only `needs_you` is in the feed (`working`/`idle` are not worth waking a phone).
+- Per user, the last 500 events are kept in the database (so they survive restarts); `seq` only grows. `since` missing or 0 → `{ seq, events: [] }` (just the cursor).
+
+**Android (0.3.0):**
+- A WorkManager periodic job every 15 minutes (network required) reads the feed from the saved cursor and notifies what the live connection didn't already show.
+- **Stay connected** (the existing foreground service) works like Idlebeat's Live watch: it keeps the WebSocket open; whenever the socket is down it reads the feed every 15 seconds until the socket is back, and after every reconnect it catches up from the feed once. The switch's text says so ("Instant notifications while this is on; otherwise every 15 minutes").
+- Notification channels: the existing message channel; **Calls** (high, full-screen intent while ringing, Answer opens the call screen, Decline declines); an **Agents** channel group with one channel per agent ("Trader", "Server Fixer"; created as agents appear, never deleted automatically, so each can be muted or made silent in Android settings). An agent's messages notify on its own channel; `needs_you` notifies as "<agent> needs you" with its status line, high importance. Inline Reply works on agent notifications like on chats.
+- No duplicate: a message already shown from the WebSocket isn't shown again from the feed (track by message id).
+- Debug hooks: `--es test_open notifications` (the settings screen), `--es test_feed 1` (runs the feed check once).
+- iOS: unchanged in this step; the iPad shows everything when opened.

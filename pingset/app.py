@@ -49,7 +49,9 @@ from pingset.config import Settings, load_settings
 from pingset.db import Database, new_id, utc_now, utc_now_iso
 from pingset.bot_api import register_agent_routes
 from pingset.bot_hub import EditCoalescer, RateLimiter, UpdateQueue
+from pingset.feed import FeedStore
 from pingset.mcp_server import build_mcp_server
+from pingset.feed_api import register_feed_routes
 from pingset.media import (
     MediaValidationError,
     resolve_media_path,
@@ -212,6 +214,7 @@ class PingsetService:
         self.updates = UpdateQueue(db)
         self.bot_sends = RateLimiter(limit=60, window=60.0)
         self.edits = EditCoalescer(interval=0.5)
+        self.feed = FeedStore(db)
 
     # -- Auth & Tokens --
 
@@ -937,6 +940,7 @@ class PingsetService:
                 await self.ws.send_to_user(member_id, {"type": "message.new", "message": member_msg})
 
         self.deliver_to_agents(msg_row, chat_row["type"])
+        self.feed.on_message(msg_row)
         return sender_serialized
 
     # -- Agents --
@@ -2663,6 +2667,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         )
         crow = db.fetchone("SELECT * FROM calls WHERE id = ?", (call_id,))
         call_data = service.serialize_call(crow, uid)
+        service.feed.on_call(crow)
 
         for mid in service.get_chat_member_ids(payload.chat_id):
             if mid != uid and ws_manager.is_online(mid):
@@ -2878,6 +2883,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 )
 
     register_agent_routes(app, service, get_principal, _extract_token)
+    register_feed_routes(app, service, get_principal)
 
     # -----------------------------------------------------------------------
     # 9. MCP Server (/mcp)
