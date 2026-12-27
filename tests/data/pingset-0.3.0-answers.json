@@ -1,0 +1,1782 @@
+{
+  "mcp": {
+    "get_activity_log": {
+      "items": [
+        {
+          "action": "disable_agent",
+          "actor": "Ada",
+          "created_at": "2026-12-01T14:15:00.000000Z",
+          "id": "act_ac31642dad07494b9b7e3a6de7e94f17",
+          "summary": "Turned off agent OldBot",
+          "target_id": "usr_1503fa45182f4ccfb39e0d5e7c86a046",
+          "target_type": "agent",
+          "undoable": false,
+          "undone": false,
+          "via": "web"
+        },
+        {
+          "action": "create_agent",
+          "actor": "Ada",
+          "created_at": "2026-12-01T14:10:00.000000Z",
+          "id": "act_c8ce075ad9464bbca2aab6a0e5de1d8b",
+          "summary": "Made agent OldBot",
+          "target_id": "usr_1503fa45182f4ccfb39e0d5e7c86a046",
+          "target_type": "agent",
+          "undoable": false,
+          "undone": false,
+          "via": "web"
+        },
+        {
+          "action": "create_agent",
+          "actor": "Ada",
+          "created_at": "2026-12-01T14:00:00.000000Z",
+          "id": "act_303c9b4b71614ef384d5d786338e7cb4",
+          "summary": "Made agent Compass",
+          "target_id": "usr_ac6d2b48751b42d3a538a86a7d237d2b",
+          "target_type": "agent",
+          "undoable": false,
+          "undone": false,
+          "via": "web"
+        },
+        {
+          "action": "send_message",
+          "actor": "ada-full",
+          "created_at": "2026-12-01T09:10:00.000000Z",
+          "id": "act_2b05be1977a240bd95d995c1d0bb55e2",
+          "summary": "Sent message in Bob: SECRET_MCP_BETA bring lantern",
+          "target_id": "msg_b8363941cfa44936ae2af8f4fbbdd36e",
+          "target_type": "message",
+          "undoable": true,
+          "undone": false,
+          "via": "mcp"
+        }
+      ]
+    },
+    "get_storage_stats": {
+      "by_category": {
+        "audio": 0,
+        "file": 0,
+        "image": 0,
+        "pdf": 0,
+        "sticker": 0,
+        "video": 0
+      },
+      "by_chat": [],
+      "largest_files": [],
+      "total_bytes": 0
+    },
+    "list_calls": {
+      "calls": [
+        {
+          "answered_at": null,
+          "call_type": "voice",
+          "caller_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "caller_name": "Ada",
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "chat_name": "Bob",
+          "duration_seconds": 0,
+          "ended_at": null,
+          "id": "cal_b501002445db463eabb3fc4eb2317365",
+          "participants": [
+            "usr_9febe657d4184feda5ebae5d02a2ae58"
+          ],
+          "started_at": "2026-12-01T15:00:00.000000Z",
+          "status": "ringing"
+        },
+        {
+          "answered_at": null,
+          "call_type": "video",
+          "caller_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+          "caller_name": "Bob",
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "chat_name": "Bob",
+          "duration_seconds": 0,
+          "ended_at": "2026-12-01T12:30:30.000000Z",
+          "id": "cal_4b418b6538df43bd8952e88a317be0f4",
+          "participants": [
+            "usr_f8202f7f8c624a22b020878a8681e9df"
+          ],
+          "started_at": "2026-12-01T12:30:00.000000Z",
+          "status": "missed"
+        },
+        {
+          "answered_at": "2026-12-01T12:00:10.000000Z",
+          "call_type": "voice",
+          "caller_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "caller_name": "Ada",
+          "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "chat_name": "Harbor Plan v2",
+          "duration_seconds": 290,
+          "ended_at": "2026-12-01T12:05:00.000000Z",
+          "id": "cal_f8a36e58e7f84886b0bba85fb1fc99b1",
+          "participants": [
+            "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "usr_f8202f7f8c624a22b020878a8681e9df"
+          ],
+          "started_at": "2026-12-01T12:00:00.000000Z",
+          "status": "ended"
+        }
+      ]
+    },
+    "list_chats": {
+      "chats": [
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "Boats and tides",
+          "disappearing_seconds": 0,
+          "id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "last_message": {
+            "body": "SECRET_GROUP_GAMMA tide is low",
+            "card": null,
+            "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+            "created_at": "2026-12-01T10:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_6f6bbcf4ad374f4bbd6f856e93b639e2",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+            "sender_name": "Bob",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Ada",
+              "email": "ada@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:00:00.000000Z",
+              "online": false,
+              "role": "admin",
+              "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Cara",
+              "email": "cara@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:10:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9a1256ae8f21444c94713702cb2f39d0"
+            }
+          ],
+          "muted": false,
+          "name": "Harbor Plan v2",
+          "pinned": false,
+          "type": "group",
+          "unread_count": 1,
+          "updated_at": "2026-12-01T11:30:00.000000Z"
+        },
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "",
+          "disappearing_seconds": 0,
+          "id": "cht_360d358187b244e98861b7e3b736afba",
+          "last_message": {
+            "body": "SECRET_MCP_BETA bring lantern",
+            "card": null,
+            "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+            "created_at": "2026-12-01T09:10:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_b8363941cfa44936ae2af8f4fbbdd36e",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "sender_name": "Ada",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Ada",
+              "email": "ada@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:00:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            }
+          ],
+          "muted": false,
+          "name": "Bob",
+          "pinned": false,
+          "type": "direct",
+          "unread_count": 0,
+          "updated_at": "2026-12-01T09:10:00.000000Z"
+        }
+      ]
+    },
+    "list_contacts": {
+      "users": [
+        {
+          "about": "",
+          "avatar_url": null,
+          "created_at": "2026-12-01T08:00:00.000000Z",
+          "display_name": "Ada",
+          "email": "ada@example.com",
+          "id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "is_blocked": false,
+          "kind": "person",
+          "last_seen": "2026-12-01T08:00:00.000000Z",
+          "online": false,
+          "role": "owner",
+          "status": "available"
+        },
+        {
+          "about": "",
+          "avatar_url": null,
+          "created_at": "2026-12-01T08:05:00.000000Z",
+          "display_name": "Bob",
+          "email": "bob@example.com",
+          "id": "usr_f8202f7f8c624a22b020878a8681e9df",
+          "is_blocked": false,
+          "kind": "person",
+          "last_seen": "2026-12-01T08:05:00.000000Z",
+          "online": false,
+          "role": "member",
+          "status": "available"
+        },
+        {
+          "about": "",
+          "avatar_url": null,
+          "created_at": "2026-12-01T08:10:00.000000Z",
+          "display_name": "Cara",
+          "email": "cara@example.com",
+          "id": "usr_9a1256ae8f21444c94713702cb2f39d0",
+          "is_blocked": false,
+          "kind": "person",
+          "last_seen": "2026-12-01T08:10:00.000000Z",
+          "online": false,
+          "role": "member",
+          "status": "available"
+        },
+        {
+          "about": "Route helper",
+          "agent": {
+            "allow_user_ids": [
+              "usr_f8202f7f8c624a22b020878a8681e9df"
+            ],
+            "chat_id": null,
+            "disabled": false,
+            "line": "Approve harbor route?",
+            "owner_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "state": "needs_you",
+            "updated_at": "2026-12-01T14:05:00.000000Z"
+          },
+          "avatar_url": null,
+          "created_at": "2026-12-01T14:00:00.000000Z",
+          "display_name": "Compass",
+          "email": "",
+          "id": "usr_ac6d2b48751b42d3a538a86a7d237d2b",
+          "is_blocked": false,
+          "kind": "agent",
+          "last_seen": null,
+          "online": false,
+          "role": "member",
+          "status": "available"
+        }
+      ]
+    },
+    "read_messages": {
+      "has_more": false,
+      "messages": [
+        {
+          "body": "SECRET_DM_ALPHA meet at harbor pier",
+          "card": null,
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "created_at": "2026-12-01T09:05:00.000000Z",
+          "deleted_for_all": false,
+          "edited_at": null,
+          "expires_at": null,
+          "forwarded": false,
+          "id": "msg_429d40160b8b4b9d96dc142de1ccbd17",
+          "kind": "text",
+          "media": null,
+          "note": false,
+          "pinned": false,
+          "reactions": [],
+          "reply_to": null,
+          "sender_avatar_url": null,
+          "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "sender_name": "Ada",
+          "starred": false,
+          "status": "sent",
+          "sticker": null
+        },
+        {
+          "body": "SECRET_MCP_BETA bring lantern",
+          "card": null,
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "created_at": "2026-12-01T09:10:00.000000Z",
+          "deleted_for_all": false,
+          "edited_at": null,
+          "expires_at": null,
+          "forwarded": false,
+          "id": "msg_b8363941cfa44936ae2af8f4fbbdd36e",
+          "kind": "text",
+          "media": null,
+          "note": false,
+          "pinned": false,
+          "reactions": [],
+          "reply_to": null,
+          "sender_avatar_url": null,
+          "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "sender_name": "Ada",
+          "starred": false,
+          "status": "sent",
+          "sticker": null
+        }
+      ]
+    },
+    "search_messages": {
+      "messages": [
+        {
+          "body": "SECRET_DM_ALPHA meet at harbor pier",
+          "card": null,
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "created_at": "2026-12-01T09:05:00.000000Z",
+          "deleted_for_all": false,
+          "edited_at": null,
+          "expires_at": null,
+          "forwarded": false,
+          "id": "msg_429d40160b8b4b9d96dc142de1ccbd17",
+          "kind": "text",
+          "media": null,
+          "note": false,
+          "pinned": false,
+          "reactions": [],
+          "reply_to": null,
+          "sender_avatar_url": null,
+          "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "sender_name": "Ada",
+          "starred": false,
+          "status": "sent",
+          "sticker": null
+        }
+      ]
+    },
+    "tools": [
+      "get_activity_log",
+      "get_storage_stats",
+      "list_calls",
+      "list_chats",
+      "list_contacts",
+      "read_messages",
+      "search_messages",
+      "send_message",
+      "undo_agent_action"
+    ]
+  },
+  "meta": {
+    "agents": {
+      "compass": "usr_ac6d2b48751b42d3a538a86a7d237d2b",
+      "compass_key": "psb_0uiZLeVFbPefw2SWhcTDFiMLP4878jfMijjRLIOaUyQ",
+      "oldbot": "usr_1503fa45182f4ccfb39e0d5e7c86a046"
+    },
+    "calls": {
+      "bc": "cal_be8b31d234364bf0912fc81a75ec32a3",
+      "grp": "cal_f8a36e58e7f84886b0bba85fb1fc99b1",
+      "missed": "cal_4b418b6538df43bd8952e88a317be0f4",
+      "ring": "cal_b501002445db463eabb3fc4eb2317365"
+    },
+    "chats": {
+      "dm_ab": "cht_360d358187b244e98861b7e3b736afba",
+      "dm_bc": "cht_6043b00c4e0c487cb5e906585e3d31d1",
+      "grp": "cht_0632123372a5453a85865bbdae2dd0b4"
+    },
+    "keys": {
+      "ada_full": "psk_nemuvLQ-FwnFhehU5AK5kgfSsIIDMzZvt6LBSdEj28Q",
+      "ada_read": "psk_-vHykSUjKa4rb4-w9T9vpQxgZyW-xfXf0cmPK4p-EYw",
+      "bob_full": "psk_Z9mFkc_0aU6xDS6H0O1wVVhbdUGmm-ImzsulZ-amP_M",
+      "bob_read": "psk_4hA_8BHj_e0X4egjOE101wHlZn8p-DIWw2LGrjrNkHA",
+      "cara_full": "psk_H1ck-n4aPgJjE3QfNhZEODBx9cj0GwgHfsKOYi4yiPI",
+      "cara_read": "psk_78M81g4i8tsz9vUecFG5Aux7l53nfbKwf9gKXRdoXm4"
+    },
+    "messages": {
+      "m1": "msg_429d40160b8b4b9d96dc142de1ccbd17"
+    },
+    "saved_at": "2026-12-02T00:00:00.000000Z",
+    "saved_ts": 1796169600,
+    "users": {
+      "ada": "usr_9febe657d4184feda5ebae5d02a2ae58",
+      "bob": "usr_f8202f7f8c624a22b020878a8681e9df",
+      "cara": "usr_9a1256ae8f21444c94713702cb2f39d0"
+    }
+  },
+  "rest": {
+    "ada_activity": {
+      "items": [
+        {
+          "action": "disable_agent",
+          "actor": "Ada",
+          "created_at": "2026-12-01T14:15:00.000000Z",
+          "id": "act_ac31642dad07494b9b7e3a6de7e94f17",
+          "summary": "Turned off agent OldBot",
+          "target_id": "usr_1503fa45182f4ccfb39e0d5e7c86a046",
+          "target_type": "agent",
+          "undoable": false,
+          "undone": false,
+          "via": "web"
+        },
+        {
+          "action": "create_agent",
+          "actor": "Ada",
+          "created_at": "2026-12-01T14:10:00.000000Z",
+          "id": "act_c8ce075ad9464bbca2aab6a0e5de1d8b",
+          "summary": "Made agent OldBot",
+          "target_id": "usr_1503fa45182f4ccfb39e0d5e7c86a046",
+          "target_type": "agent",
+          "undoable": false,
+          "undone": false,
+          "via": "web"
+        },
+        {
+          "action": "create_agent",
+          "actor": "Ada",
+          "created_at": "2026-12-01T14:00:00.000000Z",
+          "id": "act_303c9b4b71614ef384d5d786338e7cb4",
+          "summary": "Made agent Compass",
+          "target_id": "usr_ac6d2b48751b42d3a538a86a7d237d2b",
+          "target_type": "agent",
+          "undoable": false,
+          "undone": false,
+          "via": "web"
+        },
+        {
+          "action": "send_message",
+          "actor": "ada-full",
+          "created_at": "2026-12-01T09:10:00.000000Z",
+          "id": "act_2b05be1977a240bd95d995c1d0bb55e2",
+          "summary": "Sent message in Bob: SECRET_MCP_BETA bring lantern",
+          "target_id": "msg_b8363941cfa44936ae2af8f4fbbdd36e",
+          "target_type": "message",
+          "undoable": true,
+          "undone": false,
+          "via": "mcp"
+        }
+      ]
+    },
+    "ada_admin_invites": {
+      "invites": [
+        {
+          "code": "LXGBTIHG5JH",
+          "created_at": "2026-12-01T08:00:00.000000Z",
+          "created_by": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "expires_at": "2026-12-03T08:00:00.000000Z",
+          "max_uses": 5,
+          "uses": 2
+        }
+      ]
+    },
+    "ada_agents": {
+      "agents": [
+        {
+          "about": "Route helper",
+          "agent": {
+            "allow_user_ids": [
+              "usr_f8202f7f8c624a22b020878a8681e9df"
+            ],
+            "chat_id": null,
+            "disabled": false,
+            "line": "Approve harbor route?",
+            "owner_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "state": "needs_you",
+            "updated_at": "2026-12-01T14:05:00.000000Z"
+          },
+          "avatar_url": null,
+          "created_at": "2026-12-01T14:00:00.000000Z",
+          "display_name": "Compass",
+          "email": "",
+          "id": "usr_ac6d2b48751b42d3a538a86a7d237d2b",
+          "kind": "agent",
+          "last_seen": null,
+          "online": false,
+          "role": "member",
+          "status": "available"
+        }
+      ]
+    },
+    "ada_blocked": {
+      "users": []
+    },
+    "ada_calls": {
+      "calls": [
+        {
+          "answered_at": null,
+          "call_type": "voice",
+          "caller_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "caller_name": "Ada",
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "chat_name": "Bob",
+          "duration_seconds": 0,
+          "ended_at": null,
+          "id": "cal_b501002445db463eabb3fc4eb2317365",
+          "participants": [
+            "usr_9febe657d4184feda5ebae5d02a2ae58"
+          ],
+          "started_at": "2026-12-01T15:00:00.000000Z",
+          "status": "ringing"
+        },
+        {
+          "answered_at": null,
+          "call_type": "video",
+          "caller_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+          "caller_name": "Bob",
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "chat_name": "Bob",
+          "duration_seconds": 0,
+          "ended_at": "2026-12-01T12:30:30.000000Z",
+          "id": "cal_4b418b6538df43bd8952e88a317be0f4",
+          "participants": [
+            "usr_f8202f7f8c624a22b020878a8681e9df"
+          ],
+          "started_at": "2026-12-01T12:30:00.000000Z",
+          "status": "missed"
+        },
+        {
+          "answered_at": "2026-12-01T12:00:10.000000Z",
+          "call_type": "voice",
+          "caller_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "caller_name": "Ada",
+          "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "chat_name": "Harbor Plan v2",
+          "duration_seconds": 290,
+          "ended_at": "2026-12-01T12:05:00.000000Z",
+          "id": "cal_f8a36e58e7f84886b0bba85fb1fc99b1",
+          "participants": [
+            "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "usr_f8202f7f8c624a22b020878a8681e9df"
+          ],
+          "started_at": "2026-12-01T12:00:00.000000Z",
+          "status": "ended"
+        }
+      ]
+    },
+    "ada_chats": {
+      "chats": [
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "Boats and tides",
+          "disappearing_seconds": 0,
+          "id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "last_message": {
+            "body": "SECRET_GROUP_GAMMA tide is low",
+            "card": null,
+            "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+            "created_at": "2026-12-01T10:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_6f6bbcf4ad374f4bbd6f856e93b639e2",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+            "sender_name": "Bob",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Ada",
+              "email": "ada@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:00:00.000000Z",
+              "online": false,
+              "role": "admin",
+              "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Cara",
+              "email": "cara@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:10:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9a1256ae8f21444c94713702cb2f39d0"
+            }
+          ],
+          "muted": false,
+          "name": "Harbor Plan v2",
+          "pinned": false,
+          "type": "group",
+          "unread_count": 1,
+          "updated_at": "2026-12-01T11:30:00.000000Z"
+        },
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "",
+          "disappearing_seconds": 0,
+          "id": "cht_360d358187b244e98861b7e3b736afba",
+          "last_message": {
+            "body": "SECRET_MCP_BETA bring lantern",
+            "card": null,
+            "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+            "created_at": "2026-12-01T09:10:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_b8363941cfa44936ae2af8f4fbbdd36e",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "sender_name": "Ada",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Ada",
+              "email": "ada@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:00:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            }
+          ],
+          "muted": false,
+          "name": "Bob",
+          "pinned": false,
+          "type": "direct",
+          "unread_count": 0,
+          "updated_at": "2026-12-01T09:10:00.000000Z"
+        }
+      ]
+    },
+    "ada_dm_chat": {
+      "chat": {
+        "archived": false,
+        "avatar_url": null,
+        "description": "",
+        "disappearing_seconds": 0,
+        "id": "cht_360d358187b244e98861b7e3b736afba",
+        "last_message": {
+          "body": "SECRET_MCP_BETA bring lantern",
+          "card": null,
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "created_at": "2026-12-01T09:10:00.000000Z",
+          "deleted_for_all": false,
+          "edited_at": null,
+          "expires_at": null,
+          "forwarded": false,
+          "id": "msg_b8363941cfa44936ae2af8f4fbbdd36e",
+          "kind": "text",
+          "media": null,
+          "note": false,
+          "pinned": false,
+          "reactions": [],
+          "reply_to": null,
+          "sender_avatar_url": null,
+          "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "sender_name": "Ada",
+          "starred": false,
+          "status": "sent",
+          "sticker": null
+        },
+        "members": [
+          {
+            "avatar_url": null,
+            "display_name": "Ada",
+            "email": "ada@example.com",
+            "kind": "person",
+            "last_seen": "2026-12-01T08:00:00.000000Z",
+            "online": false,
+            "role": "member",
+            "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+          },
+          {
+            "avatar_url": null,
+            "display_name": "Bob",
+            "email": "bob@example.com",
+            "kind": "person",
+            "last_seen": "2026-12-01T08:05:00.000000Z",
+            "online": false,
+            "role": "member",
+            "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+          }
+        ],
+        "muted": false,
+        "name": "Bob",
+        "pinned": false,
+        "type": "direct",
+        "unread_count": 0,
+        "updated_at": "2026-12-01T09:10:00.000000Z"
+      }
+    },
+    "ada_dm_messages": {
+      "has_more": false,
+      "messages": [
+        {
+          "body": "SECRET_DM_ALPHA meet at harbor pier",
+          "card": null,
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "created_at": "2026-12-01T09:05:00.000000Z",
+          "deleted_for_all": false,
+          "edited_at": null,
+          "expires_at": null,
+          "forwarded": false,
+          "id": "msg_429d40160b8b4b9d96dc142de1ccbd17",
+          "kind": "text",
+          "media": null,
+          "note": false,
+          "pinned": false,
+          "reactions": [],
+          "reply_to": null,
+          "sender_avatar_url": null,
+          "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "sender_name": "Ada",
+          "starred": false,
+          "status": "sent",
+          "sticker": null
+        },
+        {
+          "body": "SECRET_MCP_BETA bring lantern",
+          "card": null,
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "created_at": "2026-12-01T09:10:00.000000Z",
+          "deleted_for_all": false,
+          "edited_at": null,
+          "expires_at": null,
+          "forwarded": false,
+          "id": "msg_b8363941cfa44936ae2af8f4fbbdd36e",
+          "kind": "text",
+          "media": null,
+          "note": false,
+          "pinned": false,
+          "reactions": [],
+          "reply_to": null,
+          "sender_avatar_url": null,
+          "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "sender_name": "Ada",
+          "starred": false,
+          "status": "sent",
+          "sticker": null
+        }
+      ]
+    },
+    "ada_feed": {
+      "events": [
+        {
+          "at": "2026-12-01T10:05:00.000000Z",
+          "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "message": {
+            "body": "SECRET_GROUP_GAMMA tide is low",
+            "card": null,
+            "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+            "created_at": "2026-12-01T10:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_6f6bbcf4ad374f4bbd6f856e93b639e2",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+            "sender_name": "Bob",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "seq": 4,
+          "type": "message"
+        },
+        {
+          "agent": {
+            "chat_id": null,
+            "line": "Approve harbor route?",
+            "state": "needs_you",
+            "user_id": "usr_ac6d2b48751b42d3a538a86a7d237d2b"
+          },
+          "at": "2026-12-01T14:05:00.000000Z",
+          "chat_id": null,
+          "seq": 10,
+          "type": "agent"
+        }
+      ],
+      "more": false,
+      "seq": 12
+    },
+    "ada_grp_chat": {
+      "chat": {
+        "archived": false,
+        "avatar_url": null,
+        "description": "Boats and tides",
+        "disappearing_seconds": 0,
+        "id": "cht_0632123372a5453a85865bbdae2dd0b4",
+        "last_message": {
+          "body": "SECRET_GROUP_GAMMA tide is low",
+          "card": null,
+          "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "created_at": "2026-12-01T10:05:00.000000Z",
+          "deleted_for_all": false,
+          "edited_at": null,
+          "expires_at": null,
+          "forwarded": false,
+          "id": "msg_6f6bbcf4ad374f4bbd6f856e93b639e2",
+          "kind": "text",
+          "media": null,
+          "note": false,
+          "pinned": false,
+          "reactions": [],
+          "reply_to": null,
+          "sender_avatar_url": null,
+          "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+          "sender_name": "Bob",
+          "starred": false,
+          "status": "sent",
+          "sticker": null
+        },
+        "members": [
+          {
+            "avatar_url": null,
+            "display_name": "Ada",
+            "email": "ada@example.com",
+            "kind": "person",
+            "last_seen": "2026-12-01T08:00:00.000000Z",
+            "online": false,
+            "role": "admin",
+            "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+          },
+          {
+            "avatar_url": null,
+            "display_name": "Bob",
+            "email": "bob@example.com",
+            "kind": "person",
+            "last_seen": "2026-12-01T08:05:00.000000Z",
+            "online": false,
+            "role": "member",
+            "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+          },
+          {
+            "avatar_url": null,
+            "display_name": "Cara",
+            "email": "cara@example.com",
+            "kind": "person",
+            "last_seen": "2026-12-01T08:10:00.000000Z",
+            "online": false,
+            "role": "member",
+            "user_id": "usr_9a1256ae8f21444c94713702cb2f39d0"
+          }
+        ],
+        "muted": false,
+        "name": "Harbor Plan v2",
+        "pinned": false,
+        "type": "group",
+        "unread_count": 1,
+        "updated_at": "2026-12-01T11:30:00.000000Z"
+      }
+    },
+    "ada_grp_messages": {
+      "has_more": false,
+      "messages": [
+        {
+          "body": "SECRET_GROUP_GAMMA tide is low",
+          "card": null,
+          "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "created_at": "2026-12-01T10:05:00.000000Z",
+          "deleted_for_all": false,
+          "edited_at": null,
+          "expires_at": null,
+          "forwarded": false,
+          "id": "msg_6f6bbcf4ad374f4bbd6f856e93b639e2",
+          "kind": "text",
+          "media": null,
+          "note": false,
+          "pinned": false,
+          "reactions": [],
+          "reply_to": null,
+          "sender_avatar_url": null,
+          "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+          "sender_name": "Bob",
+          "starred": false,
+          "status": "sent",
+          "sticker": null
+        }
+      ]
+    },
+    "ada_me": {
+      "user": {
+        "about": "",
+        "avatar_url": null,
+        "created_at": "2026-12-01T08:00:00.000000Z",
+        "display_name": "Ada",
+        "email": "ada@example.com",
+        "id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+        "kind": "person",
+        "last_seen": "2026-12-01T08:00:00.000000Z",
+        "online": false,
+        "role": "owner",
+        "settings": {},
+        "status": "available"
+      }
+    },
+    "ada_search": {
+      "chats": [
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "Boats and tides",
+          "disappearing_seconds": 0,
+          "id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "last_message": {
+            "body": "SECRET_GROUP_GAMMA tide is low",
+            "card": null,
+            "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+            "created_at": "2026-12-01T10:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_6f6bbcf4ad374f4bbd6f856e93b639e2",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+            "sender_name": "Bob",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Ada",
+              "email": "ada@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:00:00.000000Z",
+              "online": false,
+              "role": "admin",
+              "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Cara",
+              "email": "cara@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:10:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9a1256ae8f21444c94713702cb2f39d0"
+            }
+          ],
+          "muted": false,
+          "name": "Harbor Plan v2",
+          "pinned": false,
+          "type": "group",
+          "unread_count": 1,
+          "updated_at": "2026-12-01T11:30:00.000000Z"
+        }
+      ],
+      "files": [],
+      "messages": [
+        {
+          "body": "SECRET_DM_ALPHA meet at harbor pier",
+          "card": null,
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "created_at": "2026-12-01T09:05:00.000000Z",
+          "deleted_for_all": false,
+          "edited_at": null,
+          "expires_at": null,
+          "forwarded": false,
+          "id": "msg_429d40160b8b4b9d96dc142de1ccbd17",
+          "kind": "text",
+          "media": null,
+          "note": false,
+          "pinned": false,
+          "reactions": [],
+          "reply_to": null,
+          "sender_avatar_url": null,
+          "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "sender_name": "Ada",
+          "starred": false,
+          "status": "sent",
+          "sticker": null
+        }
+      ]
+    },
+    "ada_storage": {
+      "by_category": {
+        "audio": 0,
+        "file": 0,
+        "image": 0,
+        "pdf": 0,
+        "sticker": 0,
+        "video": 0
+      },
+      "by_chat": [],
+      "largest_files": [],
+      "total_bytes": 0
+    },
+    "ada_users": {
+      "users": [
+        {
+          "about": "",
+          "avatar_url": null,
+          "created_at": "2026-12-01T08:00:00.000000Z",
+          "display_name": "Ada",
+          "email": "ada@example.com",
+          "id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "is_blocked": false,
+          "kind": "person",
+          "last_seen": "2026-12-01T08:00:00.000000Z",
+          "online": false,
+          "role": "owner",
+          "status": "available"
+        },
+        {
+          "about": "",
+          "avatar_url": null,
+          "created_at": "2026-12-01T08:05:00.000000Z",
+          "display_name": "Bob",
+          "email": "bob@example.com",
+          "id": "usr_f8202f7f8c624a22b020878a8681e9df",
+          "is_blocked": false,
+          "kind": "person",
+          "last_seen": "2026-12-01T08:05:00.000000Z",
+          "online": false,
+          "role": "member",
+          "status": "available"
+        },
+        {
+          "about": "",
+          "avatar_url": null,
+          "created_at": "2026-12-01T08:10:00.000000Z",
+          "display_name": "Cara",
+          "email": "cara@example.com",
+          "id": "usr_9a1256ae8f21444c94713702cb2f39d0",
+          "is_blocked": false,
+          "kind": "person",
+          "last_seen": "2026-12-01T08:10:00.000000Z",
+          "online": false,
+          "role": "member",
+          "status": "available"
+        },
+        {
+          "about": "Route helper",
+          "agent": {
+            "allow_user_ids": [
+              "usr_f8202f7f8c624a22b020878a8681e9df"
+            ],
+            "chat_id": null,
+            "disabled": false,
+            "line": "Approve harbor route?",
+            "owner_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "state": "needs_you",
+            "updated_at": "2026-12-01T14:05:00.000000Z"
+          },
+          "avatar_url": null,
+          "created_at": "2026-12-01T14:00:00.000000Z",
+          "display_name": "Compass",
+          "email": "",
+          "id": "usr_ac6d2b48751b42d3a538a86a7d237d2b",
+          "is_blocked": false,
+          "kind": "agent",
+          "last_seen": null,
+          "online": false,
+          "role": "member",
+          "status": "available"
+        }
+      ]
+    },
+    "bob_agents": {
+      "agents": [
+        {
+          "about": "Route helper",
+          "agent": {
+            "chat_id": null,
+            "line": "Approve harbor route?",
+            "owner_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "state": "needs_you",
+            "updated_at": "2026-12-01T14:05:00.000000Z"
+          },
+          "avatar_url": null,
+          "created_at": "2026-12-01T14:00:00.000000Z",
+          "display_name": "Compass",
+          "email": "",
+          "id": "usr_ac6d2b48751b42d3a538a86a7d237d2b",
+          "kind": "agent",
+          "last_seen": null,
+          "online": false,
+          "role": "member",
+          "status": "available"
+        }
+      ]
+    },
+    "bob_calls": {
+      "calls": [
+        {
+          "answered_at": null,
+          "call_type": "voice",
+          "caller_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "caller_name": "Ada",
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "chat_name": "Ada",
+          "duration_seconds": 0,
+          "ended_at": null,
+          "id": "cal_b501002445db463eabb3fc4eb2317365",
+          "participants": [
+            "usr_9febe657d4184feda5ebae5d02a2ae58"
+          ],
+          "started_at": "2026-12-01T15:00:00.000000Z",
+          "status": "ringing"
+        },
+        {
+          "answered_at": null,
+          "call_type": "voice",
+          "caller_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+          "caller_name": "Bob",
+          "chat_id": "cht_6043b00c4e0c487cb5e906585e3d31d1",
+          "chat_name": "Cara",
+          "duration_seconds": 0,
+          "ended_at": "2026-12-01T13:10:15.000000Z",
+          "id": "cal_be8b31d234364bf0912fc81a75ec32a3",
+          "participants": [
+            "usr_f8202f7f8c624a22b020878a8681e9df"
+          ],
+          "started_at": "2026-12-01T13:10:00.000000Z",
+          "status": "declined"
+        },
+        {
+          "answered_at": null,
+          "call_type": "video",
+          "caller_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+          "caller_name": "Bob",
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "chat_name": "Ada",
+          "duration_seconds": 0,
+          "ended_at": "2026-12-01T12:30:30.000000Z",
+          "id": "cal_4b418b6538df43bd8952e88a317be0f4",
+          "participants": [
+            "usr_f8202f7f8c624a22b020878a8681e9df"
+          ],
+          "started_at": "2026-12-01T12:30:00.000000Z",
+          "status": "missed"
+        },
+        {
+          "answered_at": "2026-12-01T12:00:10.000000Z",
+          "call_type": "voice",
+          "caller_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "caller_name": "Ada",
+          "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "chat_name": "Harbor Plan v2",
+          "duration_seconds": 290,
+          "ended_at": "2026-12-01T12:05:00.000000Z",
+          "id": "cal_f8a36e58e7f84886b0bba85fb1fc99b1",
+          "participants": [
+            "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "usr_f8202f7f8c624a22b020878a8681e9df"
+          ],
+          "started_at": "2026-12-01T12:00:00.000000Z",
+          "status": "ended"
+        }
+      ]
+    },
+    "bob_chats": {
+      "chats": [
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "",
+          "disappearing_seconds": 0,
+          "id": "cht_6043b00c4e0c487cb5e906585e3d31d1",
+          "last_message": {
+            "body": "SECRET_BC_DELTA private chat",
+            "card": null,
+            "chat_id": "cht_6043b00c4e0c487cb5e906585e3d31d1",
+            "created_at": "2026-12-01T13:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_c629b79038fb4ee1a7b7a55fa0d19c08",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+            "sender_name": "Bob",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Cara",
+              "email": "cara@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:10:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9a1256ae8f21444c94713702cb2f39d0"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            }
+          ],
+          "muted": false,
+          "name": "Cara",
+          "pinned": false,
+          "type": "direct",
+          "unread_count": 0,
+          "updated_at": "2026-12-01T13:05:00.000000Z"
+        },
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "Boats and tides",
+          "disappearing_seconds": 0,
+          "id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "last_message": {
+            "body": "SECRET_GROUP_GAMMA tide is low",
+            "card": null,
+            "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+            "created_at": "2026-12-01T10:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_6f6bbcf4ad374f4bbd6f856e93b639e2",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+            "sender_name": "Bob",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Ada",
+              "email": "ada@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:00:00.000000Z",
+              "online": false,
+              "role": "admin",
+              "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Cara",
+              "email": "cara@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:10:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9a1256ae8f21444c94713702cb2f39d0"
+            }
+          ],
+          "muted": false,
+          "name": "Harbor Plan v2",
+          "pinned": false,
+          "type": "group",
+          "unread_count": 0,
+          "updated_at": "2026-12-01T11:30:00.000000Z"
+        },
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "",
+          "disappearing_seconds": 0,
+          "id": "cht_360d358187b244e98861b7e3b736afba",
+          "last_message": {
+            "body": "SECRET_MCP_BETA bring lantern",
+            "card": null,
+            "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+            "created_at": "2026-12-01T09:10:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_b8363941cfa44936ae2af8f4fbbdd36e",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "sender_name": "Ada",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Ada",
+              "email": "ada@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:00:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            }
+          ],
+          "muted": false,
+          "name": "Ada",
+          "pinned": false,
+          "type": "direct",
+          "unread_count": 2,
+          "updated_at": "2026-12-01T09:10:00.000000Z"
+        }
+      ]
+    },
+    "bob_feed": {
+      "events": [
+        {
+          "at": "2026-12-01T09:05:00.000000Z",
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "message": {
+            "body": "SECRET_DM_ALPHA meet at harbor pier",
+            "card": null,
+            "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+            "created_at": "2026-12-01T09:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_429d40160b8b4b9d96dc142de1ccbd17",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "sender_name": "Ada",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "seq": 2,
+          "type": "message"
+        },
+        {
+          "at": "2026-12-01T09:10:00.000000Z",
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "message": {
+            "body": "SECRET_MCP_BETA bring lantern",
+            "card": null,
+            "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+            "created_at": "2026-12-01T09:10:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_b8363941cfa44936ae2af8f4fbbdd36e",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "sender_name": "Ada",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "seq": 3,
+          "type": "message"
+        },
+        {
+          "agent": {
+            "chat_id": null,
+            "line": "Approve harbor route?",
+            "state": "needs_you",
+            "user_id": "usr_ac6d2b48751b42d3a538a86a7d237d2b"
+          },
+          "at": "2026-12-01T14:05:00.000000Z",
+          "chat_id": null,
+          "seq": 11,
+          "type": "agent"
+        },
+        {
+          "at": "2026-12-01T15:00:00.000000Z",
+          "call": {
+            "answered_at": null,
+            "call_type": "voice",
+            "caller_id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+            "caller_name": "Ada",
+            "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+            "chat_name": "Ada",
+            "duration_seconds": 0,
+            "ended_at": null,
+            "id": "cal_b501002445db463eabb3fc4eb2317365",
+            "participants": [
+              "usr_9febe657d4184feda5ebae5d02a2ae58"
+            ],
+            "started_at": "2026-12-01T15:00:00.000000Z",
+            "status": "ringing"
+          },
+          "chat_id": "cht_360d358187b244e98861b7e3b736afba",
+          "seq": 12,
+          "type": "call"
+        }
+      ],
+      "more": false,
+      "seq": 12
+    },
+    "cara_agents": {
+      "agents": []
+    },
+    "cara_chats": {
+      "chats": [
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "",
+          "disappearing_seconds": 0,
+          "id": "cht_6043b00c4e0c487cb5e906585e3d31d1",
+          "last_message": {
+            "body": "SECRET_BC_DELTA private chat",
+            "card": null,
+            "chat_id": "cht_6043b00c4e0c487cb5e906585e3d31d1",
+            "created_at": "2026-12-01T13:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_c629b79038fb4ee1a7b7a55fa0d19c08",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+            "sender_name": "Bob",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Cara",
+              "email": "cara@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:10:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9a1256ae8f21444c94713702cb2f39d0"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            }
+          ],
+          "muted": false,
+          "name": "Bob",
+          "pinned": false,
+          "type": "direct",
+          "unread_count": 1,
+          "updated_at": "2026-12-01T13:05:00.000000Z"
+        },
+        {
+          "archived": false,
+          "avatar_url": null,
+          "description": "Boats and tides",
+          "disappearing_seconds": 0,
+          "id": "cht_0632123372a5453a85865bbdae2dd0b4",
+          "last_message": {
+            "body": "SECRET_GROUP_GAMMA tide is low",
+            "card": null,
+            "chat_id": "cht_0632123372a5453a85865bbdae2dd0b4",
+            "created_at": "2026-12-01T10:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_6f6bbcf4ad374f4bbd6f856e93b639e2",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+            "sender_name": "Bob",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "members": [
+            {
+              "avatar_url": null,
+              "display_name": "Ada",
+              "email": "ada@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:00:00.000000Z",
+              "online": false,
+              "role": "admin",
+              "user_id": "usr_9febe657d4184feda5ebae5d02a2ae58"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Bob",
+              "email": "bob@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:05:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_f8202f7f8c624a22b020878a8681e9df"
+            },
+            {
+              "avatar_url": null,
+              "display_name": "Cara",
+              "email": "cara@example.com",
+              "kind": "person",
+              "last_seen": "2026-12-01T08:10:00.000000Z",
+              "online": false,
+              "role": "member",
+              "user_id": "usr_9a1256ae8f21444c94713702cb2f39d0"
+            }
+          ],
+          "muted": false,
+          "name": "Harbor Plan v2",
+          "pinned": false,
+          "type": "group",
+          "unread_count": 1,
+          "updated_at": "2026-12-01T11:30:00.000000Z"
+        }
+      ]
+    },
+    "cara_feed": {
+      "events": [
+        {
+          "at": "2026-12-01T13:05:00.000000Z",
+          "chat_id": "cht_6043b00c4e0c487cb5e906585e3d31d1",
+          "message": {
+            "body": "SECRET_BC_DELTA private chat",
+            "card": null,
+            "chat_id": "cht_6043b00c4e0c487cb5e906585e3d31d1",
+            "created_at": "2026-12-01T13:05:00.000000Z",
+            "deleted_for_all": false,
+            "edited_at": null,
+            "expires_at": null,
+            "forwarded": false,
+            "id": "msg_c629b79038fb4ee1a7b7a55fa0d19c08",
+            "kind": "text",
+            "media": null,
+            "note": false,
+            "pinned": false,
+            "reactions": [],
+            "reply_to": null,
+            "sender_avatar_url": null,
+            "sender_id": "usr_f8202f7f8c624a22b020878a8681e9df",
+            "sender_name": "Bob",
+            "starred": false,
+            "status": "sent",
+            "sticker": null
+          },
+          "seq": 8,
+          "type": "message"
+        }
+      ],
+      "more": false,
+      "seq": 12
+    },
+    "cara_users": {
+      "users": [
+        {
+          "about": "",
+          "avatar_url": null,
+          "created_at": "2026-12-01T08:00:00.000000Z",
+          "display_name": "Ada",
+          "email": "ada@example.com",
+          "id": "usr_9febe657d4184feda5ebae5d02a2ae58",
+          "is_blocked": false,
+          "kind": "person",
+          "last_seen": "2026-12-01T08:00:00.000000Z",
+          "online": false,
+          "role": "owner",
+          "status": "available"
+        },
+        {
+          "about": "",
+          "avatar_url": null,
+          "created_at": "2026-12-01T08:05:00.000000Z",
+          "display_name": "Bob",
+          "email": "bob@example.com",
+          "id": "usr_f8202f7f8c624a22b020878a8681e9df",
+          "is_blocked": false,
+          "kind": "person",
+          "last_seen": "2026-12-01T08:05:00.000000Z",
+          "online": false,
+          "role": "member",
+          "status": "available"
+        },
+        {
+          "about": "",
+          "avatar_url": null,
+          "created_at": "2026-12-01T08:10:00.000000Z",
+          "display_name": "Cara",
+          "email": "cara@example.com",
+          "id": "usr_9a1256ae8f21444c94713702cb2f39d0",
+          "is_blocked": false,
+          "kind": "person",
+          "last_seen": "2026-12-01T08:10:00.000000Z",
+          "online": false,
+          "role": "member",
+          "status": "available"
+        }
+      ]
+    },
+    "health": {
+      "app": "pingset",
+      "registration_open": false,
+      "status": "ok",
+      "users": 3,
+      "version": "0.3.0"
+    }
+  }
+}

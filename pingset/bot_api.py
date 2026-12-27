@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from pingset.agents import AGENT_CAP, AGENT_STATES, PROFILE_MAX_BYTES, Card, card_fallback
 from pingset.auth import BOT_KEY_PREFIX, generate_bot_key, generate_media_salt, hash_token
 from pingset.bot_hub import RateLimiter
-from pingset.db import new_id, utc_now_iso
+from pingset.db import Actor, iso_within, new_id, ts_to_utc_iso, utc_now, utc_now_iso
 
 if TYPE_CHECKING:
     from pingset.app import AuthPrincipal, PingsetService
@@ -102,6 +102,11 @@ def register_agent_routes(
             raise HTTPException(status_code=403, detail="Only the agent's owner can change it")
         return row
 
+    def actor_for(principal: AuthPrincipal) -> Actor:
+        if principal.auth_type == "api_key":
+            return Actor("agent", principal.api_key_name or principal.user["display_name"], "api")
+        return Actor("me", principal.user["display_name"], "web")
+
     def log(principal: AuthPrincipal, action: str, agent_id: str, summary: str) -> None:
         db.log_activity(
             user_id=principal.user["id"],
@@ -116,10 +121,33 @@ def register_agent_routes(
     # -- Agents (person side) --
 
     @app.get("/api/v1/agents")
-    def list_agents(principal: Any = Depends(get_principal)) -> dict[str, Any]:
+    def list_agents(
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
+        principal: Any = Depends(get_principal),
+    ) -> dict[str, Any]:
         uid = principal.user["id"]
+        clauses = ["u.kind = 'agent'"]
+        params: list[Any] = []
+        r_clauses, r_params = iso_within(
+            from_,
+            to,
+            by,
+            tz=service.tz,
+            created="u.created_at",
+            updated="COALESCE(a.updated_at, u.updated_at, u.created_at)",
+        )
+        clauses.extend(r_clauses)
+        params.extend(r_params)
         rows = db.fetchall(
-            "SELECT id FROM users WHERE kind = 'agent' ORDER BY display_name COLLATE NOCASE ASC"
+            f"""
+            SELECT u.id FROM users u
+            JOIN agents a ON a.user_id = u.id
+            WHERE {' AND '.join(clauses)}
+            ORDER BY u.display_name COLLATE NOCASE ASC
+            """,
+            tuple(params),
         )
         visible = agents.visible_ids(uid)
         return {"agents": [serialize_agent(r["id"], uid) for r in rows if r["id"] in visible]}
@@ -137,31 +165,47 @@ def register_agent_routes(
 
         agent_id = new_id("usr_")
         key = generate_bot_key()
-        now = utc_now_iso()
-        with db.connect() as conn:
+        now_dt = utc_now()
+        now_ts = now_dt.timestamp()
+        now = ts_to_utc_iso(now_ts)
+        clean_name = payload.display_name.strip()
+        with db.tx() as conn:
             # Agents never log in: the email is a unique placeholder and the password hash matches nothing.
             conn.execute(
                 """
                 INSERT INTO users(
                     id, email, display_name, password_hash, media_salt, role,
-                    about, status, avatar_media_id, settings_json, last_seen, created_at, kind
-                ) VALUES (?, ?, ?, '!', ?, 'member', ?, 'available', ?, '{}', NULL, ?, 'agent')
+                    about, status, avatar_media_id, settings_json, last_seen, created_at, updated_at, kind
+                ) VALUES (?, ?, ?, '!', ?, 'member', ?, 'available', ?, '{}', NULL, ?, ?, 'agent')
                 """,
                 (
                     agent_id,
                     f"{agent_id}@agents.invalid",
-                    payload.display_name.strip(),
+                    clean_name,
                     generate_media_salt(),
                     payload.about,
                     payload.avatar_media_id or None,
                     now,
+                    now,
                 ),
             )
             conn.execute(
-                "INSERT INTO agents(user_id, owner_id, key_hash, allow_json, created_at) VALUES (?, ?, ?, ?, ?)",
-                (agent_id, uid, hash_token(key), json.dumps(allow), now),
+                "INSERT INTO agents(user_id, owner_id, key_hash, allow_json, created_at, updated_at, seen) "
+                "VALUES (?, ?, ?, ?, ?, ?, 1)",
+                (agent_id, uid, hash_token(key), json.dumps(allow), now, now),
             )
-        log(principal, "create_agent", agent_id, f"Made agent {payload.display_name.strip()}")
+            log(principal, "create_agent", agent_id, f"Made agent {clean_name}")
+            service.changes.record(
+                "agent.created",
+                object=f"agent:{agent_id}",
+                title=clean_name,
+                summary="Created agent",
+                actor=actor_for(principal),
+                agent_id=agent_id,
+                owner_id=uid,
+                fetch={"tool": "list_contacts", "args": {}},
+                at=now_ts,
+            )
         return {"agent": serialize_agent(agent_id, uid), "key": key}
 
     @app.patch("/api/v1/agents/{agent_id}")
@@ -169,44 +213,116 @@ def register_agent_routes(
         agent_id: str, payload: UpdateAgentRequest, principal: Any = Depends(get_principal)
     ) -> dict[str, Any]:
         row = owned_agent(agent_id, principal)
+        user_row = db.get_user_by_id(agent_id)
         updates: list[str] = []
         params: list[Any] = []
+        notes: list[str] = []
+        old_name = str(row["display_name"])
+        new_name = old_name
         if payload.display_name is not None:
+            stripped = payload.display_name.strip()
             updates.append("display_name = ?")
-            params.append(payload.display_name.strip())
+            params.append(stripped)
+            if stripped != old_name:
+                new_name = stripped
+                notes.append(f"Renamed, was {old_name}")
         if payload.about is not None:
             updates.append("about = ?")
             params.append(payload.about)
+            if user_row and payload.about != (user_row["about"] or ""):
+                notes.append("Updated description")
         if payload.avatar_media_id is not None:
             check_avatar(payload.avatar_media_id)
+            new_av = payload.avatar_media_id or None
             updates.append("avatar_media_id = ?")
-            params.append(payload.avatar_media_id or None)
-        if updates:
-            db.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", (*params, agent_id))
+            params.append(new_av)
+            if user_row and new_av != user_row["avatar_media_id"]:
+                notes.append("Updated avatar")
+        new_allow: list[str] | None = None
         if payload.allow_user_ids is not None:
-            allow = clean_allow_list(payload.allow_user_ids, row["owner_id"])
-            db.execute("UPDATE agents SET allow_json = ? WHERE user_id = ?", (json.dumps(allow), agent_id))
-        name = payload.display_name.strip() if payload.display_name else row["display_name"]
-        log(principal, "update_agent", agent_id, f"Changed agent {name}")
+            new_allow = clean_allow_list(payload.allow_user_ids, row["owner_id"])
+            old_allow = sorted(json.loads(row["allow_json"] or "[]"))
+            if new_allow != old_allow:
+                notes.append("Updated allow-list")
+
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        with db.tx():
+            if updates:
+                updates.append("updated_at = ?")
+                params.append(now)
+                db.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", (*params, agent_id))
+            if new_allow is not None:
+                db.execute(
+                    "UPDATE agents SET allow_json = ?, updated_at = ? WHERE user_id = ?",
+                    (json.dumps(new_allow), now, agent_id),
+                )
+            elif notes:
+                db.execute("UPDATE agents SET updated_at = ? WHERE user_id = ?", (now, agent_id))
+            log(principal, "update_agent", agent_id, f"Changed agent {new_name}")
+            if notes:
+                service.changes.record(
+                    "agent.updated",
+                    object=f"agent:{agent_id}",
+                    title=new_name,
+                    summary="; ".join(notes),
+                    actor=actor_for(principal),
+                    agent_id=agent_id,
+                    owner_id=row["owner_id"],
+                    fetch={"tool": "list_contacts", "args": {}},
+                    at=now_ts,
+                )
         return {"agent": serialize_agent(agent_id, principal.user["id"])}
 
     @app.post("/api/v1/agents/{agent_id}/key")
     def rotate_agent_key(agent_id: str, principal: Any = Depends(get_principal)) -> dict[str, Any]:
         row = owned_agent(agent_id, principal)
         key = generate_bot_key()
-        db.execute("UPDATE agents SET key_hash = ? WHERE user_id = ?", (hash_token(key), agent_id))
-        log(principal, "rotate_agent_key", agent_id, f"New key for agent {row['display_name']}")
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        with db.tx():
+            db.execute(
+                "UPDATE agents SET key_hash = ?, updated_at = ? WHERE user_id = ?",
+                (hash_token(key), now, agent_id),
+            )
+            log(principal, "rotate_agent_key", agent_id, f"New key for agent {row['display_name']}")
+            service.changes.record(
+                "agent.key_rotated",
+                object=f"agent:{agent_id}",
+                title=str(row["display_name"]),
+                summary="Rotated bot key",
+                actor=actor_for(principal),
+                agent_id=agent_id,
+                owner_id=row["owner_id"],
+                fetch={"tool": "list_contacts", "args": {}},
+                at=now_ts,
+            )
         return {"key": key}
 
     @app.delete("/api/v1/agents/{agent_id}")
     def disable_agent(agent_id: str, principal: Any = Depends(get_principal)) -> dict[str, Any]:
         row = owned_agent(agent_id, principal)
-        db.execute(
-            "UPDATE agents SET disabled_at = ?, key_hash = NULL, state = 'off' WHERE user_id = ?",
-            (utc_now_iso(), agent_id),
-        )
-        service.updates.clear(agent_id)
-        log(principal, "disable_agent", agent_id, f"Turned off agent {row['display_name']}")
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        with db.tx():
+            db.execute(
+                "UPDATE agents SET disabled_at = ?, updated_at = ?, key_hash = NULL, state = 'off' WHERE user_id = ?",
+                (now, now, agent_id),
+            )
+            service.updates.clear(agent_id)
+            log(principal, "disable_agent", agent_id, f"Turned off agent {row['display_name']}")
+            service.changes.record(
+                "agent.disabled",
+                object=f"agent:{agent_id}",
+                title=str(row["display_name"]),
+                summary="Disabled agent",
+                actor=actor_for(principal),
+                agent_id=agent_id,
+                owner_id=row["owner_id"],
+                tombstone=True,
+                fetch={"tool": "list_contacts", "args": {}},
+                at=now_ts,
+            )
         return {"ok": True}
 
     @app.get("/api/v1/agents/{agent_id}/profile")
@@ -330,12 +446,22 @@ def register_agent_routes(
         chat_id: str,
         before_id: str | None = None,
         limit: int = Query(default=50, ge=1, le=100),
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
         bot: Any = Depends(get_bot),
     ) -> dict[str, Any]:
         # The bot never sees what people outside its allow-list wrote.
         senders = agents.allowed_ids(bot) | {bot["user_id"]}
         messages, has_more = service.list_messages(
-            bot["user_id"], chat_id, before_id=before_id, limit=limit, sender_ids=senders
+            bot["user_id"],
+            chat_id,
+            before_id=before_id,
+            limit=limit,
+            sender_ids=senders,
+            start=from_,
+            end=to,
+            by=by,
         )
         return {"messages": messages, "has_more": has_more}
 

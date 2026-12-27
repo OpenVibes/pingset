@@ -217,3 +217,11 @@ while **Stay connected** is on and its WebSocket is down. No outside push servic
 - No duplicate: a message already shown from the WebSocket isn't shown again from the feed (track by message id).
 - Debug hooks: `--es test_open notifications` (the settings screen), `--es test_feed 1` (runs the feed check once).
 - iOS: unchanged in this step; the iPad shows everything when opened.
+
+## 12. Times, changes and alerts (additive, 0.3.1)
+
+See [`docs/CHANGES.md`](docs/CHANGES.md) for the full contract.
+
+- **Times & ranges:** `created_at` and `updated_at` are included on chats, messages, calls, users, and agents. Optional `from`, `to`, and `by` (`created` or `updated`, default `created`) work on REST list/search routes (`/chats`, `/chats/{id}/messages`, `/search`, `/calls`, `/users`, `/agents`, `/activity`, `/keys`, `/admin/users`, `/admin/invites`, `/contacts/blocked`, `/bot/chats/{id}/messages`) and MCP tools (`list_chats`, `read_messages`, `search_messages`, `list_contacts`, `list_calls`, `get_activity_log`). Invalid time words or `by` return HTTP 400.
+- **Changes:** `GET /api/v1/changes` (session or `psk_`; `psb_` gets 403) and MCP `changes(from?, to?, kinds?, actor?, limit?, cursor?)` return `{ changes, next_cursor }` newest first for chats, members, calls, and agents. Messages are never logged (not even a preview). A person only sees chat/member/call rows for chats they are in, from join to leave ("a chat they left ends there"), and only their own agents' management rows. `member.removed`, `member.left`, and `agent.disabled` stay as tombstones for 30 days.
+- **Feed & alerts:** `GET /api/v1/feed` is unchanged. When `NOTIFY_URL` and `NOTIFY_KEY` are set, `info` alerts are queued transactionally in `notify_outbox` for owner-visible `changes` only (never for messages). Both `/mcp` and `/mcp/` are served directly without a redirect.

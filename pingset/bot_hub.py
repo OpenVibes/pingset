@@ -30,11 +30,15 @@ class UpdateQueue:
             "INSERT INTO bot_updates(agent_id, type, payload_json, created_at) VALUES (?, ?, ?, ?)",
             (agent_id, kind, json.dumps(payload), utc_now_iso()),
         )
-        with self._lock:
-            waiters = list(self._waiters.get(agent_id, ()))
-        # Pushes can come from worker threads; set each event on its own loop.
-        for loop, event in waiters:
-            loop.call_soon_threadsafe(event.set)
+
+        def _wake() -> None:
+            with self._lock:
+                waiters = list(self._waiters.get(agent_id, ()))
+            # Pushes can come from worker threads; set each event on its own loop.
+            for loop, event in waiters:
+                loop.call_soon_threadsafe(event.set)
+
+        self.db.after(_wake)
 
     def clear(self, agent_id: str) -> None:
         self.db.execute("DELETE FROM bot_updates WHERE agent_id = ?", (agent_id,))

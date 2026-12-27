@@ -79,7 +79,7 @@ def test_health_and_auth_lifecycle(client: TestClient):
     assert h.json() == {
         "status": "ok",
         "app": "pingset",
-        "version": "0.3.0",
+        "version": "0.3.1",
         "users": 0,
         "registration_open": False,
     }
@@ -755,7 +755,7 @@ def test_api_keys_mcp_and_activity_undo(client: TestClient):
     # MCP rejects missing/invalid auth
     assert client.post("/mcp/", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 401
 
-    # MCP tools/list returns all 9 tools
+    # MCP tools/list returns all 10 tools
     tools_resp = _mcp_rpc(client, read_key["key"], "tools/list")
     assert tools_resp.status_code == 200, tools_resp.text
     tool_names = {t["name"] for t in tools_resp.json()["result"]["tools"]}
@@ -769,6 +769,7 @@ def test_api_keys_mcp_and_activity_undo(client: TestClient):
         "get_storage_stats",
         "get_activity_log",
         "undo_agent_action",
+        "changes",
     }
 
     # MCP read tool succeeds with read key

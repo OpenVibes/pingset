@@ -165,6 +165,13 @@ Edit `server/.env` (from [`server/.env.example`](server/.env.example)) and resta
 | `PINGSET_OLLAMA_URL` | *(unset)* | Optional local Ollama base URL (for example `http://127.0.0.1:11434`) for chat summaries |
 | `PINGSET_OLLAMA_MODEL` | `qwen2.5:7b` | Ollama model name used when `PINGSET_OLLAMA_URL` is set |
 | `PINGSET_ICE_SERVERS` | `stun:stun.l.google.com:19302` | Optional JSON array or comma-separated list of STUN/TURN ICE servers for WebRTC |
+| `PINGSET_TZ` | `UTC` | Time zone for time words (`today`, `yesterday`) and `changes` timestamps |
+| `NOTIFY_URL` | *(unset)* | Optional alert receiver base URL (`{NOTIFY_URL}/api/v1/alerts`); off when unset |
+| `NOTIFY_KEY` | *(unset)* | Bearer key (`post` scope) for `NOTIFY_URL` |
+
+### Times, changes and alerts
+
+Every list and search endpoint (REST and MCP) accepts optional `from`, `to`, and `by` (`created` or `updated`), and `GET /api/v1/changes` (plus the MCP `changes` tool) reports what happened to chats, members, calls, and agents — see [`docs/CHANGES.md`](docs/CHANGES.md). Messages are never recorded in `changes` or alerts, each person only sees chats from when they joined until they left, and `GET /api/v1/feed` stays unchanged for PingBuddy and the phone apps. With `NOTIFY_URL` and `NOTIFY_KEY` set, Pingset sends `info` alerts (only for the server owner's visible events) for `pingset.chat.{created,updated}`, `pingset.member.{added,removed,left,updated}`, `pingset.call.{started,answered,ended,declined,missed}`, and `pingset.agent.{created,updated,key_rotated,disabled}` — never for messages.
 
 ## How it works
 
@@ -300,6 +307,7 @@ pingset/
 Further documentation:
 
 - [`CONTRACT.md`](CONTRACT.md) — frozen `/api/v1` REST, WebSocket, and MCP contract.
+- [`docs/CHANGES.md`](docs/CHANGES.md) — shared time ranges, `changes`, 30-day tombstones, and alerts contract.
 - [`docs/NATIVE-APPS.md`](docs/NATIVE-APPS.md) — native Android and iOS/iPad architecture, WebRTC interop rules, and debug test hooks.
 
 ## License

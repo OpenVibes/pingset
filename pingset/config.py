@@ -70,6 +70,10 @@ class Settings:
     ollama_model: str = "qwen2.5:7b"
     ice_servers: list[dict[str, Any]] = field(default_factory=list)
     secret_key: bytes = b""
+    tz: str = "UTC"
+    notify_url: str = ""
+    notify_key: str = ""
+    run_background: bool = True
 
     @property
     def db_path(self) -> Path:
@@ -128,4 +132,7 @@ def load_settings(data_dir_override: str | Path | None = None) -> Settings:
         ollama_model=os.environ.get("PINGSET_OLLAMA_MODEL", "qwen2.5:7b").strip() or "qwen2.5:7b",
         ice_servers=_parse_ice_servers(os.environ.get("PINGSET_ICE_SERVERS")),
         secret_key=secret_key,
+        tz=os.environ.get("PINGSET_TZ", "UTC").strip() or "UTC",
+        notify_url=os.environ.get("NOTIFY_URL", "").strip().rstrip("/"),
+        notify_key=os.environ.get("NOTIFY_KEY", "").strip(),
     )

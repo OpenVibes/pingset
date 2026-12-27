@@ -24,10 +24,11 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
+from starlette.routing import Route
 
-from pingset import __version__
+from pingset import __version__, timewords
 from pingset.agents import AgentStore, card_fallback, mentions
 from pingset.auth import (
     API_KEY_PREFIX,
@@ -45,8 +46,9 @@ from pingset.auth import (
     verify_media_signature,
     verify_password,
 )
+from pingset.changes import BadCursor, Changes
 from pingset.config import Settings, load_settings
-from pingset.db import Database, new_id, utc_now, utc_now_iso
+from pingset.db import Actor, Database, iso_within, new_id, ts_to_utc_iso, utc_now, utc_now_iso
 from pingset.bot_api import register_agent_routes
 from pingset.bot_hub import EditCoalescer, RateLimiter, UpdateQueue
 from pingset.feed import FeedStore
@@ -57,6 +59,7 @@ from pingset.media import (
     resolve_media_path,
     store_media_bytes,
 )
+from pingset.notify import Notifier
 from pingset.stickers import (
     create_sticker_pack,
     list_sticker_packs,
@@ -210,11 +213,20 @@ class PingsetService:
         self.settings = settings
         self.db = db
         self.ws = ws
+        self.tz = timewords.zone(settings.tz)
         self.agents = AgentStore(db)
         self.updates = UpdateQueue(db)
         self.bot_sends = RateLimiter(limit=60, window=60.0)
         self.edits = EditCoalescer(interval=0.5)
         self.feed = FeedStore(db)
+        self.notifier = Notifier(
+            app="pingset",
+            db_path=settings.db_path,
+            url=settings.notify_url,
+            key=settings.notify_key,
+            tz=settings.tz,
+        )
+        self.changes = Changes(db=db, tz=settings.tz, notifier=self.notifier)
 
     # -- Auth & Tokens --
 
@@ -349,10 +361,14 @@ class PingsetService:
             "created_at": user_row["created_at"],
             "kind": kind,
         }
+        updated_at = user_row["updated_at"] or user_row["created_at"]
         if kind == "agent":
             agent_row = self.agents.get(uid)
             if agent_row is not None:
                 data["agent"] = self.agents.public(agent_row, viewer_id)
+                if agent_row["updated_at"] and (not updated_at or agent_row["updated_at"] > updated_at):
+                    updated_at = agent_row["updated_at"]
+        data["updated_at"] = updated_at
         if include_settings:
             try:
                 data["settings"] = json.loads(user_row["settings_json"] or "{}")
@@ -424,7 +440,23 @@ class PingsetService:
         )
         return row is not None
 
-    def list_users(self, viewer_id: str, q: str | None = None) -> list[dict[str, Any]]:
+    def list_users(
+        self,
+        viewer_id: str,
+        q: str | None = None,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        by: str | None = None,
+    ) -> list[dict[str, Any]]:
+        r_clauses, r_params = iso_within(
+            start,
+            end,
+            by,
+            tz=self.tz,
+            created="created_at",
+            updated="COALESCE(updated_at, created_at)",
+        )
         viewer = self.db.get_user_by_id(viewer_id)
         if not viewer:
             return []
@@ -434,21 +466,18 @@ class PingsetService:
         )
         blocked_ids = {r["blocked_id"] for r in blocked_rows}
 
+        clauses: list[str] = list(r_clauses)
+        params: list[Any] = list(r_params)
         if q and q.strip():
             like = f"%{q.strip()}%"
-            rows = self.db.fetchall(
-                """
-                SELECT * FROM users
-                WHERE display_name LIKE ? COLLATE NOCASE
-                   OR email LIKE ? COLLATE NOCASE
-                ORDER BY display_name COLLATE NOCASE ASC
-                """,
-                (like, like),
-            )
-        else:
-            rows = self.db.fetchall(
-                "SELECT * FROM users ORDER BY display_name COLLATE NOCASE ASC"
-            )
+            clauses.append("(display_name LIKE ? COLLATE NOCASE OR email LIKE ? COLLATE NOCASE)")
+            params.extend([like, like])
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.db.fetchall(
+            f"SELECT * FROM users {where_sql} ORDER BY display_name COLLATE NOCASE ASC",
+            tuple(params),
+        )
         agent_ids = self.agents.visible_ids(viewer_id)
         return [
             self.serialize_user(
@@ -572,6 +601,7 @@ class PingsetService:
             "status": status,
             "expires_at": msg_row["expires_at"],
             "created_at": msg_row["created_at"],
+            "updated_at": msg_row["edited_at"] or msg_row["created_at"],
             "card": json.loads(msg_row["card_json"]) if msg_row["card_json"] and not deleted_for_all else None,
             "note": bool(msg_row["note"]),
         }
@@ -696,6 +726,7 @@ class PingsetService:
             "unread_count": unread_count,
             "last_message": last_message,
             "members": members,
+            "created_at": chat_row["created_at"],
             "updated_at": chat_row["updated_at"],
         }
 
@@ -705,15 +736,28 @@ class PingsetService:
         *,
         archived: bool = False,
         q: str | None = None,
+        start: str | None = None,
+        end: str | None = None,
+        by: str | None = None,
     ) -> list[dict[str, Any]]:
+        r_clauses, r_params = iso_within(
+            start,
+            end,
+            by,
+            tz=self.tz,
+            created="c.created_at",
+            updated="c.updated_at",
+        )
+        clauses = ["cm.user_id = ?", "cm.archived = ?"] + r_clauses
+        params: list[Any] = [viewer_id, 1 if archived else 0, *r_params]
         rows = self.db.fetchall(
-            """
+            f"""
             SELECT c.id FROM chats c
             JOIN chat_members cm ON cm.chat_id = c.id
-            WHERE cm.user_id = ? AND cm.archived = ?
+            WHERE {' AND '.join(clauses)}
             ORDER BY cm.pinned DESC, c.updated_at DESC
             """,
-            (viewer_id, 1 if archived else 0),
+            tuple(params),
         )
         chats = [self.serialize_chat(r["id"], viewer_id) for r in rows]
         if q and q.strip():
@@ -739,7 +783,18 @@ class PingsetService:
         pinned: bool = False,
         kind: str | None = None,
         sender_ids: set[str] | None = None,
+        start: str | None = None,
+        end: str | None = None,
+        by: str | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
+        r_clauses, r_params = iso_within(
+            start,
+            end,
+            by,
+            tz=self.tz,
+            created="m.created_at",
+            updated="COALESCE(m.edited_at, m.created_at)",
+        )
         membership = self.require_chat_member(chat_id, viewer_id)
         now_iso = utc_now_iso()
         cleared_before = membership.get("cleared_before") or ""
@@ -749,8 +804,9 @@ class PingsetService:
             "m.chat_id = ?",
             "(m.expires_at IS NULL OR m.expires_at > ?)",
             "NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.message_id = m.id AND md.user_id = ?)",
+            *r_clauses,
         ]
-        params: list[Any] = [chat_id, now_iso, viewer_id]
+        params: list[Any] = [chat_id, now_iso, viewer_id, *r_params]
 
         if cleared_before:
             clauses.append("m.created_at > ?")
@@ -1044,7 +1100,26 @@ class PingsetService:
         query: str,
         kind: str | None = None,
         chat_id: str | None = None,
+        start: str | None = None,
+        end: str | None = None,
+        by: str | None = None,
     ) -> dict[str, Any]:
+        msg_r_clauses, msg_r_params = iso_within(
+            start,
+            end,
+            by,
+            tz=self.tz,
+            created="m.created_at",
+            updated="COALESCE(m.edited_at, m.created_at)",
+        )
+        file_r_clauses, file_r_params = iso_within(
+            start,
+            end,
+            by,
+            tz=self.tz,
+            created="med.created_at",
+            updated="med.created_at",
+        )
         q = query.strip()
         if not q:
             return {"messages": [], "chats": [], "files": []}
@@ -1061,8 +1136,9 @@ class PingsetService:
             "(cm.cleared_before IS NULL OR m.created_at > cm.cleared_before)",
             "NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.message_id = m.id AND md.user_id = ?)",
             "m.body LIKE ? COLLATE NOCASE",
+            *msg_r_clauses,
         ]
-        params: list[Any] = [viewer_id, now_iso, viewer_id, like]
+        params: list[Any] = [viewer_id, now_iso, viewer_id, like, *msg_r_params]
         if kind:
             clauses.append("m.kind = ?")
             params.append(kind)
@@ -1082,13 +1158,14 @@ class PingsetService:
         )
         messages = [self.serialize_message(r, viewer_id) for r in msg_rows]
 
-        chats = self.list_chats(viewer_id, archived=False, q=q)
+        chats = self.list_chats(viewer_id, archived=False, q=q, start=start, end=end, by=by)
 
         file_clauses = [
             "med.filename LIKE ? COLLATE NOCASE",
             "(med.uploader_id = ? OR EXISTS (SELECT 1 FROM chat_members cm WHERE cm.chat_id = med.chat_id AND cm.user_id = ?))",
+            *file_r_clauses,
         ]
-        file_params: list[Any] = [like, viewer_id, viewer_id]
+        file_params: list[Any] = [like, viewer_id, viewer_id, *file_r_params]
         if chat_id:
             file_clauses.append("med.chat_id = ?")
             file_params.append(chat_id)
@@ -1206,32 +1283,70 @@ class PingsetService:
             "started_at": call_row["started_at"],
             "answered_at": call_row["answered_at"],
             "ended_at": call_row["ended_at"],
+            "created_at": call_row["started_at"],
+            "updated_at": call_row["ended_at"] or call_row["answered_at"] or call_row["started_at"],
             "duration_seconds": duration_seconds,
         }
 
-    def list_calls(self, viewer_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    def list_calls(
+        self,
+        viewer_id: str,
+        limit: int = 50,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        by: str | None = None,
+    ) -> list[dict[str, Any]]:
+        r_clauses, r_params = iso_within(
+            start,
+            end,
+            by,
+            tz=self.tz,
+            created="c.started_at",
+            updated="COALESCE(c.ended_at, c.answered_at, c.started_at)",
+        )
+        clauses = ["cm.user_id = ?"] + r_clauses
+        params: list[Any] = [viewer_id, *r_params, max(1, min(100, int(limit)))]
         rows = self.db.fetchall(
-            """
+            f"""
             SELECT c.* FROM calls c
             JOIN chat_members cm ON cm.chat_id = c.chat_id
-            WHERE cm.user_id = ?
+            WHERE {' AND '.join(clauses)}
             ORDER BY c.started_at DESC
             LIMIT ?
             """,
-            (viewer_id, max(1, min(100, int(limit)))),
+            tuple(params),
         )
         return [self.serialize_call(r, viewer_id) for r in rows]
 
-    def list_activity(self, user_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    def list_activity(
+        self,
+        user_id: str,
+        limit: int = 50,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+        by: str | None = None,
+    ) -> list[dict[str, Any]]:
+        r_clauses, r_params = iso_within(
+            start,
+            end,
+            by,
+            tz=self.tz,
+            created="created_at",
+            updated="created_at",
+        )
+        clauses = ["user_id = ?"] + r_clauses
+        params: list[Any] = [user_id, *r_params, max(1, min(200, int(limit)))]
         rows = self.db.fetchall(
-            """
+            f"""
             SELECT id, actor, via, action, target_type, target_id, summary, undoable, undone, created_at
             FROM activity_log
-            WHERE user_id = ?
+            WHERE {' AND '.join(clauses)}
             ORDER BY created_at DESC
             LIMIT ?
             """,
-            (user_id, max(1, min(200, int(limit)))),
+            tuple(params),
         )
         return [
             {
@@ -1312,19 +1427,29 @@ def _set_session_cookie(response: Response, token: str) -> None:
     )
 
 
-def create_app(data_dir: str | Path | None = None) -> FastAPI:
+def create_app(data_dir: str | Path | None = None, *, run_background: bool | None = None) -> FastAPI:
     """Create and configure the Pingset FastAPI application."""
     settings = load_settings(data_dir_override=data_dir)
+    if run_background is not None:
+        settings.run_background = run_background
     db = Database(settings.db_path)
     seed_builtin_stickers(db)
     ws_manager = ConnectionManager()
     service = PingsetService(settings=settings, db=db, ws=ws_manager)
+    service.changes.fill()
+    service.changes.prune()
     mcp_instance, mcp_asgi = build_mcp_server(service)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        async with mcp_instance.session_manager.run():
-            yield
+        if settings.run_background:
+            service.notifier.start()
+        try:
+            async with mcp_instance.session_manager.run():
+                yield
+        finally:
+            service.notifier.stop()
+            db.close()
 
     app = FastAPI(
         title="Pingset",
@@ -1334,6 +1459,19 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
     )
+
+    @app.exception_handler(timewords.BadTime)
+    async def _bad_time_handler(_request: Request, exc: timewords.BadTime) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @app.exception_handler(BadCursor)
+    async def _bad_cursor_handler(_request: Request, exc: BadCursor) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    def _actor(principal: AuthPrincipal) -> Actor:
+        if principal.auth_type == "api_key":
+            return Actor("agent", principal.api_key_name or principal.user["display_name"], "api")
+        return Actor("me", principal.user["display_name"], "web")
 
     app.state.settings = settings
     app.state.db = db
@@ -1418,8 +1556,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 """
                 INSERT INTO users(
                     id, email, display_name, password_hash, media_salt, role,
-                    about, status, avatar_media_id, settings_json, last_seen, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, '', 'available', NULL, '{}', ?, ?)
+                    about, status, avatar_media_id, settings_json, last_seen, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, '', 'available', NULL, '{}', ?, ?, ?)
                 """,
                 (
                     uid,
@@ -1428,6 +1566,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                     hash_password(payload.password),
                     media_salt,
                     role,
+                    now,
                     now,
                     now,
                 ),
@@ -1535,6 +1674,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             params.append(json.dumps(merged))
 
         if updates:
+            updates.append("updated_at = ?")
+            params.append(utc_now_iso())
             params.append(uid)
             db.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", tuple(params))
 
@@ -1577,15 +1718,29 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     # -----------------------------------------------------------------------
 
     @app.get("/api/v1/keys")
-    def list_api_keys(principal: AuthPrincipal = Depends(get_principal)) -> dict[str, Any]:
+    def list_api_keys(
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
+        principal: AuthPrincipal = Depends(get_principal),
+    ) -> dict[str, Any]:
+        r_clauses, r_params = iso_within(
+            from_,
+            to,
+            by,
+            tz=service.tz,
+            created="created_at",
+            updated="COALESCE(last_used_at, created_at)",
+        )
+        clauses = ["user_id = ?", "revoked_at IS NULL"] + r_clauses
         rows = db.fetchall(
-            """
+            f"""
             SELECT id, name, prefix, scope, created_at, last_used_at
             FROM api_keys
-            WHERE user_id = ? AND revoked_at IS NULL
+            WHERE {' AND '.join(clauses)}
             ORDER BY created_at DESC
             """,
-            (principal.user["id"],),
+            (principal.user["id"], *r_params),
         )
         return {"keys": [dict(r) for r in rows]}
 
@@ -1633,12 +1788,39 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="API key not found")
         return {"ok": True}
 
+    @app.get("/api/v1/changes")
+    def get_changes(
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        kinds: str | None = None,
+        actor: str | None = None,
+        limit: int = Query(default=50, ge=1, le=200),
+        cursor: str | None = None,
+        principal: AuthPrincipal = Depends(get_principal),
+    ) -> dict[str, Any]:
+        return service.changes.list(
+            principal.user["id"],
+            start=from_,
+            end=to,
+            kinds=kinds,
+            who=actor,
+            limit=limit,
+            cursor=cursor,
+        )
+
     @app.get("/api/v1/activity")
     def get_activity(
         limit: int = Query(default=50, ge=1, le=200),
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
         principal: AuthPrincipal = Depends(get_principal),
     ) -> dict[str, Any]:
-        return {"items": service.list_activity(principal.user["id"], limit=limit)}
+        return {
+            "items": service.list_activity(
+                principal.user["id"], limit=limit, start=from_, end=to, by=by
+            )
+        }
 
     @app.post("/api/v1/activity/{activity_id}/undo")
     async def undo_activity_route(
@@ -1653,8 +1835,13 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     # -----------------------------------------------------------------------
 
     @app.get("/api/v1/admin/users")
-    def admin_list_users(principal: AuthPrincipal = Depends(require_admin)) -> dict[str, Any]:
-        return {"users": service.list_users(principal.user["id"])}
+    def admin_list_users(
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
+        principal: AuthPrincipal = Depends(require_admin),
+    ) -> dict[str, Any]:
+        return {"users": service.list_users(principal.user["id"], start=from_, end=to, by=by)}
 
     @app.post("/api/v1/admin/invites")
     def admin_create_invite(
@@ -1682,8 +1869,22 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         return {"code": code, "max_uses": payload.max_uses, "expires_at": expires_at}
 
     @app.get("/api/v1/admin/invites")
-    def admin_list_invites(principal: AuthPrincipal = Depends(require_admin)) -> dict[str, Any]:
-        rows = db.fetchall("SELECT * FROM invites ORDER BY created_at DESC")
+    def admin_list_invites(
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
+        principal: AuthPrincipal = Depends(require_admin),
+    ) -> dict[str, Any]:
+        r_clauses, r_params = iso_within(
+            from_,
+            to,
+            by,
+            tz=service.tz,
+            created="created_at",
+            updated="created_at",
+        )
+        where_sql = f"WHERE {' AND '.join(r_clauses)}" if r_clauses else ""
+        rows = db.fetchall(f"SELECT * FROM invites {where_sql} ORDER BY created_at DESC", tuple(r_params))
         return {"invites": [dict(r) for r in rows]}
 
     @app.delete("/api/v1/admin/invites/{code}")
@@ -1712,9 +1913,12 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.get("/api/v1/users")
     def list_users_route(
         q: str | None = None,
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
         principal: AuthPrincipal = Depends(get_principal),
     ) -> dict[str, Any]:
-        return {"users": service.list_users(principal.user["id"], q=q)}
+        return {"users": service.list_users(principal.user["id"], q=q, start=from_, end=to, by=by)}
 
     @app.post("/api/v1/contacts/{user_id}/block")
     def block_user(
@@ -1743,17 +1947,31 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.get("/api/v1/contacts/blocked")
-    def list_blocked_users(principal: AuthPrincipal = Depends(get_principal)) -> dict[str, Any]:
+    def list_blocked_users(
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
+        principal: AuthPrincipal = Depends(get_principal),
+    ) -> dict[str, Any]:
+        r_clauses, r_params = iso_within(
+            from_,
+            to,
+            by,
+            tz=service.tz,
+            created="b.created_at",
+            updated="b.created_at",
+        )
         uid = principal.user["id"]
         viewer = db.get_user_by_id(uid)
+        clauses = ["b.blocker_id = ?"] + r_clauses
         rows = db.fetchall(
-            """
+            f"""
             SELECT u.* FROM users u
             JOIN blocks b ON b.blocked_id = u.id
-            WHERE b.blocker_id = ?
+            WHERE {' AND '.join(clauses)}
             ORDER BY b.created_at DESC
             """,
-            (uid,),
+            (uid, *r_params),
         )
         return {
             "users": [
@@ -1775,9 +1993,16 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     def list_chats_route(
         archived: bool = False,
         q: str | None = None,
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
         principal: AuthPrincipal = Depends(get_principal),
     ) -> dict[str, Any]:
-        return {"chats": service.list_chats(principal.user["id"], archived=archived, q=q)}
+        return {
+            "chats": service.list_chats(
+                principal.user["id"], archived=archived, q=q, start=from_, end=to, by=by
+            )
+        }
 
     @app.post("/api/v1/chats/direct")
     async def create_direct_chat(
@@ -1820,12 +2045,13 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             return {"chat": service.serialize_chat(existing["id"], uid)}
 
         chat_id = new_id("cht_")
-        now = utc_now_iso()
-        with db.connect() as conn:
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        with db.tx() as conn:
             conn.execute(
                 """
-                INSERT INTO chats(id, type, name, description, avatar_media_id, disappearing_seconds, created_by, created_at, updated_at)
-                VALUES (?, 'direct', '', '', NULL, 0, ?, ?, ?)
+                INSERT INTO chats(id, type, name, description, avatar_media_id, disappearing_seconds, created_by, created_at, updated_at, seen)
+                VALUES (?, 'direct', '', '', NULL, 0, ?, ?, ?, 1)
                 """,
                 (chat_id, uid, now, now),
             )
@@ -1833,14 +2059,30 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 "INSERT INTO chat_members(chat_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
                 (chat_id, uid, now),
             )
+            service.changes.open_span(chat_id, uid, at=now_ts)
             if other_id != uid:
                 conn.execute(
                     "INSERT INTO chat_members(chat_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
                     (chat_id, other_id, now),
                 )
+                service.changes.open_span(chat_id, other_id, at=now_ts)
+            cid = service.changes.record(
+                "chat.created",
+                object=f"chat:{chat_id}",
+                title=service.changes.chat_title(chat_id),
+                summary="Started a direct chat",
+                actor=_actor(principal),
+                chat_id=chat_id,
+                fetch={"tool": "list_chats", "args": {}},
+                at=now_ts,
+            )
+            conn.execute(
+                "UPDATE chat_spans SET join_change_id = ? WHERE chat_id = ? AND join_change_id IS NULL",
+                (cid, chat_id),
+            )
+            service.announce_chat_to_agents(chat_id, {other_id})
 
         chat_summary = service.serialize_chat(chat_id, uid)
-        service.announce_chat_to_agents(chat_id, {other_id})
         if other_id != uid and ws_manager.is_online(other_id):
             await ws_manager.send_to_user(
                 other_id,
@@ -1861,14 +2103,16 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         service.check_agents_addable(unique_members - {uid}, uid)
 
         chat_id = new_id("cht_")
-        now = utc_now_iso()
-        with db.connect() as conn:
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        clean_name = payload.name.strip()
+        with db.tx() as conn:
             conn.execute(
                 """
-                INSERT INTO chats(id, type, name, description, avatar_media_id, disappearing_seconds, created_by, created_at, updated_at)
-                VALUES (?, 'group', ?, ?, NULL, 0, ?, ?, ?)
+                INSERT INTO chats(id, type, name, description, avatar_media_id, disappearing_seconds, created_by, created_at, updated_at, seen)
+                VALUES (?, 'group', ?, ?, NULL, 0, ?, ?, ?, 1)
                 """,
-                (chat_id, payload.name.strip(), payload.description, uid, now, now),
+                (chat_id, clean_name, payload.description, uid, now, now),
             )
             for mid in unique_members:
                 role = "admin" if mid == uid else "member"
@@ -1876,9 +2120,24 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                     "INSERT INTO chat_members(chat_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)",
                     (chat_id, mid, role, now),
                 )
+                service.changes.open_span(chat_id, mid, at=now_ts)
+            cid = service.changes.record(
+                "chat.created",
+                object=f"chat:{chat_id}",
+                title=clean_name,
+                summary=f"Created group with {len(unique_members)} members",
+                actor=_actor(principal),
+                chat_id=chat_id,
+                fetch={"tool": "list_chats", "args": {}},
+                at=now_ts,
+            )
+            conn.execute(
+                "UPDATE chat_spans SET join_change_id = ? WHERE chat_id = ? AND join_change_id IS NULL",
+                (cid, chat_id),
+            )
+            service.announce_chat_to_agents(chat_id, unique_members)
 
         chat_summary = service.serialize_chat(chat_id, uid)
-        service.announce_chat_to_agents(chat_id, unique_members)
         for mid in unique_members:
             if mid != uid and ws_manager.is_online(mid):
                 await ws_manager.send_to_user(
@@ -1909,30 +2168,64 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
         updates: list[str] = []
         params: list[Any] = []
+        notes: list[str] = []
+        old_name = chat_row["name"] or ""
+        new_name = old_name
         if payload.name is not None and chat_row["type"] == "group":
+            stripped = payload.name.strip()
             updates.append("name = ?")
-            params.append(payload.name.strip())
+            params.append(stripped)
+            if stripped != old_name:
+                new_name = stripped
+                notes.append(f"Renamed, was {old_name}" if old_name else "Renamed")
         if payload.description is not None and chat_row["type"] == "group":
             updates.append("description = ?")
             params.append(payload.description)
+            if payload.description != (chat_row["description"] or ""):
+                notes.append("Updated description")
         if payload.avatar_media_id is not None and chat_row["type"] == "group":
             if payload.avatar_media_id == "":
                 updates.append("avatar_media_id = NULL")
+                if chat_row["avatar_media_id"] is not None:
+                    notes.append("Removed avatar")
             else:
                 mrow = db.fetchone("SELECT id FROM media WHERE id = ?", (payload.avatar_media_id,))
                 if not mrow:
                     raise HTTPException(status_code=404, detail="Avatar media not found")
                 updates.append("avatar_media_id = ?")
                 params.append(payload.avatar_media_id)
+                if payload.avatar_media_id != chat_row["avatar_media_id"]:
+                    notes.append("Updated avatar")
         if payload.disappearing_seconds is not None:
             updates.append("disappearing_seconds = ?")
             params.append(payload.disappearing_seconds)
+            if int(payload.disappearing_seconds) != int(chat_row["disappearing_seconds"] or 0):
+                notes.append(
+                    f"Disappearing timer set to {payload.disappearing_seconds}s"
+                    if payload.disappearing_seconds > 0
+                    else "Disappearing timer turned off"
+                )
 
         if updates:
+            now_ts = utc_now().timestamp()
+            now = ts_to_utc_iso(now_ts)
             updates.append("updated_at = ?")
-            params.append(utc_now_iso())
+            params.append(now)
             params.append(chat_id)
-            db.execute(f"UPDATE chats SET {', '.join(updates)} WHERE id = ?", tuple(params))
+            with db.tx():
+                db.execute(f"UPDATE chats SET {', '.join(updates)} WHERE id = ?", tuple(params))
+                if notes:
+                    title = new_name if chat_row["type"] == "group" else service.changes.chat_title(chat_id)
+                    service.changes.record(
+                        "chat.updated",
+                        object=f"chat:{chat_id}",
+                        title=title,
+                        summary="; ".join(notes),
+                        actor=_actor(principal),
+                        chat_id=chat_id,
+                        fetch={"tool": "list_chats", "args": {}},
+                        at=now_ts,
+                    )
 
         chat_summary = service.serialize_chat(chat_id, uid)
         for mid in service.get_chat_member_ids(chat_id):
@@ -1990,18 +2283,51 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         new_ids = {mid for mid in payload.user_ids if mid not in existing}
         service.check_agents_addable(new_ids, uid)
 
-        now = utc_now_iso()
-        with db.connect() as conn:
-            for mid in payload.user_ids:
-                if db.get_user_by_id(mid):
-                    conn.execute(
-                        "INSERT OR IGNORE INTO chat_members(chat_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-                        (chat_id, mid, now),
-                    )
+        to_add: list[tuple[str, str]] = []
+        seen_add: set[str] = set()
+        for mid in payload.user_ids:
+            if mid in existing or mid in seen_add:
+                continue
+            urow = db.get_user_by_id(mid)
+            if urow:
+                to_add.append((mid, str(urow["display_name"])))
+                seen_add.add(mid)
+
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        with db.tx() as conn:
+            for mid, _mname in to_add:
+                conn.execute(
+                    "INSERT OR IGNORE INTO chat_members(chat_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+                    (chat_id, mid, now),
+                )
+                service.changes.open_span(chat_id, mid, at=now_ts)
             conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, chat_id))
+            title = service.changes.chat_title(chat_id)
+            first_cid: int | None = None
+            for mid, mname in to_add:
+                cid = service.changes.record(
+                    "member.added",
+                    object=f"chat:{chat_id}",
+                    title=title,
+                    summary=f"Added {mname}",
+                    actor=_actor(principal),
+                    chat_id=chat_id,
+                    fetch={"tool": "list_chats", "args": {}},
+                    at=now_ts,
+                )
+                if first_cid is None:
+                    first_cid = cid
+            if first_cid is not None:
+                for mid, _mname in to_add:
+                    conn.execute(
+                        "UPDATE chat_spans SET join_change_id = ? "
+                        "WHERE chat_id = ? AND user_id = ? AND left_at IS NULL AND join_change_id IS NULL",
+                        (first_cid, chat_id, mid),
+                    )
+            service.announce_chat_to_agents(chat_id, {mid for mid, _ in to_add})
 
         chat_summary = service.serialize_chat(chat_id, uid)
-        service.announce_chat_to_agents(chat_id, new_ids & set(service.get_chat_member_ids(chat_id)))
         for mid in service.get_chat_member_ids(chat_id):
             if ws_manager.is_online(mid):
                 await ws_manager.send_to_user(
@@ -2024,11 +2350,31 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         if membership["role"] != "admin" and target_user_id != uid:
             raise HTTPException(status_code=403, detail="Group admin role required")
 
-        db.execute(
-            "DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?",
-            (chat_id, target_user_id),
-        )
-        db.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (utc_now_iso(), chat_id))
+        target_row = db.get_user_by_id(target_user_id)
+        target_name = str(target_row["display_name"]) if target_row else "Member"
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        with db.tx():
+            removed = db.execute(
+                "DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?",
+                (chat_id, target_user_id),
+            )
+            db.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, chat_id))
+            if removed > 0:
+                is_self = target_user_id == uid
+                cid = service.changes.record(
+                    "member.left" if is_self else "member.removed",
+                    object=f"chat:{chat_id}",
+                    title=service.changes.chat_title(chat_id),
+                    summary=f"{target_name} left" if is_self else f"Removed {target_name}",
+                    actor=_actor(principal),
+                    chat_id=chat_id,
+                    tombstone=True,
+                    fetch={"tool": "list_chats", "args": {}},
+                    at=now_ts,
+                )
+                service.changes.close_span(chat_id, target_user_id, at=now_ts, change_id=cid)
+
         chat_summary = service.serialize_chat(chat_id, uid)
         for mid in service.get_chat_member_ids(chat_id):
             if ws_manager.is_online(mid):
@@ -2053,13 +2399,34 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         if membership["role"] != "admin":
             raise HTTPException(status_code=403, detail="Group admin role required")
 
-        count = db.execute(
-            "UPDATE chat_members SET role = ? WHERE chat_id = ? AND user_id = ?",
-            (payload.role, chat_id, target_user_id),
+        target_mem = db.fetchone(
+            "SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?",
+            (chat_id, target_user_id),
         )
-        if count == 0:
+        if not target_mem:
             raise HTTPException(status_code=404, detail="Member not found in chat")
-        db.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (utc_now_iso(), chat_id))
+
+        target_row = db.get_user_by_id(target_user_id)
+        target_name = str(target_row["display_name"]) if target_row else "Member"
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        with db.tx():
+            db.execute(
+                "UPDATE chat_members SET role = ? WHERE chat_id = ? AND user_id = ?",
+                (payload.role, chat_id, target_user_id),
+            )
+            db.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, chat_id))
+            if target_mem["role"] != payload.role:
+                service.changes.record(
+                    "member.updated",
+                    object=f"chat:{chat_id}",
+                    title=service.changes.chat_title(chat_id),
+                    summary=f"{target_name} set to {payload.role}",
+                    actor=_actor(principal),
+                    chat_id=chat_id,
+                    fetch={"tool": "list_chats", "args": {}},
+                    at=now_ts,
+                )
         return {"chat": service.serialize_chat(chat_id, uid)}
 
     @app.post("/api/v1/chats/{chat_id}/leave")
@@ -2073,25 +2440,42 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         if chat_row["type"] != "group":
             raise HTTPException(status_code=400, detail="Cannot leave a direct chat")
 
-        db.execute("DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?", (chat_id, uid))
-        remaining = service.get_chat_member_ids(chat_id)
-        if remaining:
-            # Ensure at least one admin remains
-            admins = db.fetchall(
-                "SELECT user_id FROM chat_members WHERE chat_id = ? AND role = 'admin'",
-                (chat_id,),
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        with db.tx():
+            db.execute("DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?", (chat_id, uid))
+            db.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, chat_id))
+            cid = service.changes.record(
+                "member.left",
+                object=f"chat:{chat_id}",
+                title=service.changes.chat_title(chat_id),
+                summary=f"{principal.user['display_name']} left",
+                actor=_actor(principal),
+                chat_id=chat_id,
+                tombstone=True,
+                fetch={"tool": "list_chats", "args": {}},
+                at=now_ts,
             )
-            if not admins:
-                db.execute(
-                    "UPDATE chat_members SET role = 'admin' WHERE chat_id = ? AND user_id = ?",
-                    (chat_id, remaining[0]),
+            service.changes.close_span(chat_id, uid, at=now_ts, change_id=cid)
+            remaining = service.get_chat_member_ids(chat_id)
+            if remaining:
+                # Ensure at least one admin remains
+                admins = db.fetchall(
+                    "SELECT user_id FROM chat_members WHERE chat_id = ? AND role = 'admin'",
+                    (chat_id,),
                 )
-            for mid in remaining:
-                if ws_manager.is_online(mid):
-                    await ws_manager.send_to_user(
-                        mid,
-                        {"type": "chat.update", "chat": service.serialize_chat(chat_id, mid)},
+                if not admins:
+                    db.execute(
+                        "UPDATE chat_members SET role = 'admin' WHERE chat_id = ? AND user_id = ?",
+                        (chat_id, remaining[0]),
                     )
+
+        for mid in remaining:
+            if ws_manager.is_online(mid):
+                await ws_manager.send_to_user(
+                    mid,
+                    {"type": "chat.update", "chat": service.serialize_chat(chat_id, mid)},
+                )
         return {"ok": True}
 
     @app.delete("/api/v1/chats/{chat_id}/messages")
@@ -2120,6 +2504,9 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         starred: bool = False,
         pinned: bool = False,
         kind: str | None = None,
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
         principal: AuthPrincipal = Depends(get_principal),
     ) -> dict[str, Any]:
         messages, has_more = service.list_messages(
@@ -2131,6 +2518,9 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             starred=starred,
             pinned=pinned,
             kind=kind,
+            start=from_,
+            end=to,
+            by=by,
         )
         return {"messages": messages, "has_more": has_more}
 
@@ -2361,9 +2751,20 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         q: str = Query(..., min_length=1),
         kind: str | None = None,
         chat_id: str | None = None,
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
         principal: AuthPrincipal = Depends(get_principal),
     ) -> dict[str, Any]:
-        return service.search(principal.user["id"], query=q, kind=kind, chat_id=chat_id)
+        return service.search(
+            principal.user["id"],
+            query=q,
+            kind=kind,
+            chat_id=chat_id,
+            start=from_,
+            end=to,
+            by=by,
+        )
 
     @app.post("/api/v1/chats/{chat_id}/summarize")
     async def summarize_chat(
@@ -2635,8 +3036,13 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     # -----------------------------------------------------------------------
 
     @app.get("/api/v1/calls")
-    def list_calls_route(principal: AuthPrincipal = Depends(get_principal)) -> dict[str, Any]:
-        return {"calls": service.list_calls(principal.user["id"])}
+    def list_calls_route(
+        from_: str | None = Query(default=None, alias="from"),
+        to: str | None = None,
+        by: str | None = None,
+        principal: AuthPrincipal = Depends(get_principal),
+    ) -> dict[str, Any]:
+        return {"calls": service.list_calls(principal.user["id"], start=from_, end=to, by=by)}
 
     @app.get("/api/v1/calls/config")
     def calls_config(principal: AuthPrincipal = Depends(get_principal)) -> dict[str, Any]:
@@ -2656,19 +3062,31 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="Agents can't take calls")
 
         call_id = new_id("cal_")
-        now = utc_now_iso()
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
         participants = [uid]
-        db.execute(
-            """
-            INSERT INTO calls(id, chat_id, caller_id, call_type, status, participants_json, started_at, answered_at, ended_at)
-            VALUES (?, ?, ?, ?, 'ringing', ?, ?, NULL, NULL)
-            """,
-            (call_id, payload.chat_id, uid, payload.call_type, json.dumps(participants), now),
-        )
-        crow = db.fetchone("SELECT * FROM calls WHERE id = ?", (call_id,))
-        call_data = service.serialize_call(crow, uid)
-        service.feed.on_call(crow)
+        with db.tx():
+            db.execute(
+                """
+                INSERT INTO calls(id, chat_id, caller_id, call_type, status, participants_json, started_at, answered_at, ended_at, seen)
+                VALUES (?, ?, ?, ?, 'ringing', ?, ?, NULL, NULL, 1)
+                """,
+                (call_id, payload.chat_id, uid, payload.call_type, json.dumps(participants), now),
+            )
+            crow = db.fetchone("SELECT * FROM calls WHERE id = ?", (call_id,))
+            service.feed.on_call(crow)
+            service.changes.record(
+                "call.started",
+                object=f"call:{call_id}",
+                title=service.changes.chat_title(payload.chat_id),
+                summary=f"Started a {payload.call_type} call",
+                actor=_actor(principal),
+                chat_id=payload.chat_id,
+                fetch={"tool": "list_calls", "args": {}},
+                at=now_ts,
+            )
 
+        call_data = service.serialize_call(crow, uid)
         for mid in service.get_chat_member_ids(payload.chat_id):
             if mid != uid and ws_manager.is_online(mid):
                 await ws_manager.send_to_user(
@@ -2690,14 +3108,28 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         if crow["status"] in {"ended", "missed", "declined"}:
             raise HTTPException(status_code=400, detail="Call has already ended")
 
+        was_ringing = crow["status"] == "ringing" and not crow["answered_at"]
         participants = json.loads(crow["participants_json"] or "[]")
         if uid not in participants:
             participants.append(uid)
-        answered_at = crow["answered_at"] or utc_now_iso()
-        db.execute(
-            "UPDATE calls SET status = 'active', participants_json = ?, answered_at = ? WHERE id = ?",
-            (json.dumps(participants), answered_at, call_id),
-        )
+        now_ts = utc_now().timestamp()
+        answered_at = crow["answered_at"] or ts_to_utc_iso(now_ts)
+        with db.tx():
+            db.execute(
+                "UPDATE calls SET status = 'active', participants_json = ?, answered_at = ? WHERE id = ?",
+                (json.dumps(participants), answered_at, call_id),
+            )
+            if was_ringing:
+                service.changes.record(
+                    "call.answered",
+                    object=f"call:{call_id}",
+                    title=service.changes.chat_title(crow["chat_id"]),
+                    summary=f"Answered {crow['call_type']} call",
+                    actor=_actor(principal),
+                    chat_id=crow["chat_id"],
+                    fetch={"tool": "list_calls", "args": {}},
+                    at=now_ts,
+                )
         updated = db.fetchone("SELECT * FROM calls WHERE id = ?", (call_id,))
         call_data = service.serialize_call(updated, uid)
         for mid in service.get_chat_member_ids(crow["chat_id"]):
@@ -2719,11 +3151,25 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Call not found")
         service.require_chat_member(crow["chat_id"], uid)
 
-        now = utc_now_iso()
-        db.execute(
-            "UPDATE calls SET status = 'declined', ended_at = COALESCE(ended_at, ?) WHERE id = ?",
-            (now, call_id),
-        )
+        already_done = crow["status"] in {"ended", "missed", "declined"}
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
+        with db.tx():
+            db.execute(
+                "UPDATE calls SET status = 'declined', ended_at = COALESCE(ended_at, ?) WHERE id = ?",
+                (now, call_id),
+            )
+            if not already_done:
+                service.changes.record(
+                    "call.declined",
+                    object=f"call:{call_id}",
+                    title=service.changes.chat_title(crow["chat_id"]),
+                    summary=f"Declined {crow['call_type']} call",
+                    actor=_actor(principal),
+                    chat_id=crow["chat_id"],
+                    fetch={"tool": "list_calls", "args": {}},
+                    at=now_ts,
+                )
         updated = db.fetchone("SELECT * FROM calls WHERE id = ?", (call_id,))
         call_data = service.serialize_call(updated, uid)
         for mid in service.get_chat_member_ids(crow["chat_id"]):
@@ -2745,14 +3191,38 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Call not found")
         service.require_chat_member(crow["chat_id"], uid)
 
-        now = utc_now_iso()
+        already_done = crow["status"] in {"ended", "missed", "declined"}
+        now_ts = utc_now().timestamp()
+        now = ts_to_utc_iso(now_ts)
         new_status = "missed" if crow["status"] == "ringing" and not crow["answered_at"] else "ended"
-        db.execute(
-            "UPDATE calls SET status = ?, ended_at = COALESCE(ended_at, ?) WHERE id = ?",
-            (new_status, now, call_id),
-        )
-        updated = db.fetchone("SELECT * FROM calls WHERE id = ?", (call_id,))
-        call_data = service.serialize_call(updated, uid)
+        with db.tx():
+            db.execute(
+                "UPDATE calls SET status = ?, ended_at = COALESCE(ended_at, ?) WHERE id = ?",
+                (new_status, now, call_id),
+            )
+            updated = db.fetchone("SELECT * FROM calls WHERE id = ?", (call_id,))
+            call_data = service.serialize_call(updated, uid)
+            if not already_done:
+                if new_status == "missed":
+                    call_summary = f"Missed {crow['call_type']} call"
+                else:
+                    dur = call_data.get("duration_seconds") or 0
+                    if dur >= 60:
+                        call_summary = f"Ended {crow['call_type']} call ({dur // 60}m {dur % 60}s)"
+                    elif dur > 0:
+                        call_summary = f"Ended {crow['call_type']} call ({dur}s)"
+                    else:
+                        call_summary = f"Ended {crow['call_type']} call"
+                service.changes.record(
+                    f"call.{new_status}",
+                    object=f"call:{call_id}",
+                    title=service.changes.chat_title(crow["chat_id"]),
+                    summary=call_summary,
+                    actor=_actor(principal),
+                    chat_id=crow["chat_id"],
+                    fetch={"tool": "list_calls", "args": {}},
+                    at=now_ts,
+                )
         for mid in service.get_chat_member_ids(crow["chat_id"]):
             if ws_manager.is_online(mid):
                 await ws_manager.send_to_user(
@@ -2889,7 +3359,10 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     # 9. MCP Server (/mcp)
     # -----------------------------------------------------------------------
 
-    app.mount("/mcp", mcp_asgi)
+    for _mcp_path in ("/mcp", "/mcp/"):
+        app.router.routes.append(
+            Route(_mcp_path, endpoint=mcp_asgi, methods=["GET", "POST", "DELETE"], include_in_schema=False)
+        )
 
     # -----------------------------------------------------------------------
     # 10. Static Web UI & Landing Page

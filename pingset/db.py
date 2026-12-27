@@ -4,19 +4,72 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
+import time
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Iterator
 
+from pingset import timewords
+from pingset.notify import init_outbox
+
+
+@dataclass(frozen=True, slots=True)
+class Actor:
+    type: str
+    name: str
+    via: str
+
+
+SYSTEM = Actor("app", "Pingset", "system")
+
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.fromtimestamp(time.time(), timezone.utc)
 
 
 def utc_now_iso() -> str:
     return utc_now().strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def iso_to_ts(iso_str: str | None) -> float:
+    if not iso_str:
+        return 0.0
+    return datetime.fromisoformat(str(iso_str).replace("Z", "+00:00")).timestamp()
+
+
+def ts_to_utc_iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def iso_within(
+    start: str | None,
+    end: str | None,
+    by: str | None = None,
+    tz: tzinfo = timezone.utc,
+    created: str = "created_at",
+    updated: str = "updated_at",
+    now: float | None = None,
+) -> tuple[list[str], list[str]]:
+    """Build SQL range conditions for TEXT UTC ISO-8601 (%Y-%m-%dT%H:%M:%S.%fZ) columns."""
+    by_clean = (by or "created").strip().lower()
+    if by_clean not in ("created", "updated"):
+        raise timewords.BadTime("`by` is created or updated.")
+    col = created if by_clean == "created" else updated
+    a, b = timewords.span(start, end, tz, now)
+    clauses: list[str] = []
+    params: list[str] = []
+    if a is not None:
+        clauses.append(f"{col} >= ?")
+        params.append(ts_to_utc_iso(a))
+    if b is not None:
+        clauses.append(f"{col} < ?")
+        params.append(ts_to_utc_iso(b))
+    return clauses, params
 
 
 def new_id(prefix: str = "") -> str:
@@ -262,22 +315,65 @@ ADDED_COLUMNS = [
     ("users", "kind", "kind TEXT NOT NULL DEFAULT 'person'"),
     ("messages", "card_json", "card_json TEXT"),
     ("messages", "note", "note INTEGER NOT NULL DEFAULT 0"),
+    ("users", "updated_at", "updated_at TEXT"),
+    ("agents", "updated_at", "updated_at TEXT"),
+    ("chats", "seen", "seen INTEGER"),
+    ("calls", "seen", "seen INTEGER"),
+    ("agents", "seen", "seen INTEGER"),
+    ("activity_log", "seen", "seen INTEGER"),
 ]
+
+CHANGES_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at REAL NOT NULL,
+    kind TEXT NOT NULL,
+    object TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    actor_type TEXT NOT NULL DEFAULT '',
+    actor_name TEXT NOT NULL DEFAULT '',
+    actor_via TEXT NOT NULL DEFAULT '',
+    chat_id TEXT,
+    agent_id TEXT,
+    owner_id TEXT,
+    tombstone INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS chat_spans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    joined_at REAL NOT NULL,
+    left_at REAL,
+    join_change_id INTEGER,
+    leave_change_id INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_changes_at ON changes(at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_changes_chat ON changes(chat_id, at);
+CREATE INDEX IF NOT EXISTS idx_changes_owner ON changes(owner_id, at);
+CREATE INDEX IF NOT EXISTS idx_chat_spans_user_chat ON chat_spans(user_id, chat_id, joined_at);
+"""
 
 
 class Database:
-    """Thread-safe SQLite database wrapper using WAL mode and foreign keys."""
+    """Thread-safe SQLite database wrapper using WAL mode, foreign keys, and nestable transactions."""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
+        self._conns_lock = threading.Lock()
+        self._conns: set[sqlite3.Connection] = set()
         self._init_schema()
 
-    def _open_conn(self) -> sqlite3.Connection:
+    def _open_conn(self, *, autocommit: bool = True) -> sqlite3.Connection:
         conn = sqlite3.connect(
             str(self.db_path),
             timeout=15.0,
             check_same_thread=False,
+            isolation_level=None if autocommit else "",
         )
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
@@ -285,10 +381,12 @@ class Database:
         return conn
 
     def _init_schema(self) -> None:
-        conn = self._open_conn()
+        conn = self._open_conn(autocommit=False)
         try:
             conn.execute("PRAGMA journal_mode = WAL;")
             conn.executescript(SCHEMA_SQL)
+            conn.executescript(CHANGES_SCHEMA_SQL)
+            init_outbox(conn)
             for table, column, ddl in ADDED_COLUMNS:
                 existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
                 if column not in existing:
@@ -302,30 +400,96 @@ class Database:
         finally:
             conn.close()
 
+    def conn(self) -> sqlite3.Connection:
+        c: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        if c is None:
+            c = self._open_conn(autocommit=True)
+            self._local.conn = c
+            self._local.tx_depth = 0
+            self._local.after = []
+            with self._conns_lock:
+                self._conns.add(c)
+        return c
+
+    def close(self) -> None:
+        with self._conns_lock:
+            conns = list(self._conns)
+            self._conns.clear()
+        for c in conns:
+            try:
+                c.close()
+            except Exception:
+                pass
+        if hasattr(self._local, "conn"):
+            self._local.conn = None
+            self._local.tx_depth = 0
+            self._local.after = []
+
+    def after(self, fn: Callable[[], None]) -> None:
+        """Run `fn` once the outermost transaction commits, or immediately if not inside one."""
+        depth = getattr(self._local, "tx_depth", 0)
+        if depth > 0:
+            self._local.after.append(fn)
+        else:
+            fn()
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        """Atomic transaction; nestable via savepoints. `after()` callbacks fire only after commit."""
+        c = self.conn()
+        depth = getattr(self._local, "tx_depth", 0)
+        if depth == 0:
+            c.execute("BEGIN IMMEDIATE")
+            self._local.tx_depth = 1
+            self._local.after = []
+            try:
+                yield c
+                c.execute("COMMIT")
+            except Exception:
+                try:
+                    c.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                self._local.after = []
+                raise
+            finally:
+                self._local.tx_depth = 0
+            callbacks = list(self._local.after)
+            self._local.after = []
+            for cb in callbacks:
+                cb()
+        else:
+            sp = f"sp_{depth}"
+            c.execute(f"SAVEPOINT {sp}")
+            self._local.tx_depth = depth + 1
+            try:
+                yield c
+                c.execute(f"RELEASE SAVEPOINT {sp}")
+            except Exception:
+                try:
+                    c.execute(f"ROLLBACK TO SAVEPOINT {sp}")
+                    c.execute(f"RELEASE SAVEPOINT {sp}")
+                except sqlite3.Error:
+                    pass
+                raise
+            finally:
+                self._local.tx_depth = depth
+
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        conn = self._open_conn()
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        """Transaction context manager; joins an active `tx()` if already inside one."""
+        with self.tx() as c:
+            yield c
 
     def fetchone(self, sql: str, params: tuple[Any, ...] = ()) -> sqlite3.Row | None:
-        with self.connect() as conn:
-            return conn.execute(sql, params).fetchone()
+        return self.conn().execute(sql, params).fetchone()
 
     def fetchall(self, sql: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
-        with self.connect() as conn:
-            return conn.execute(sql, params).fetchall()
+        return self.conn().execute(sql, params).fetchall()
 
     def execute(self, sql: str, params: tuple[Any, ...] = ()) -> int:
-        with self.connect() as conn:
-            cur = conn.execute(sql, params)
-            return cur.rowcount
+        cur = self.conn().execute(sql, params)
+        return cur.rowcount
 
     def get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self.fetchone("SELECT value FROM app_settings WHERE key = ?", (key,))
@@ -377,8 +541,8 @@ class Database:
             """
             INSERT INTO activity_log(
                 id, user_id, actor, via, action, target_type, target_id,
-                summary, undo_payload_json, undoable, undone, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                summary, undo_payload_json, undoable, undone, created_at, seen
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1)
             """,
             (
                 act_id,
