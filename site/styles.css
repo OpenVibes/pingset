@@ -1718,12 +1718,6 @@ pre code {
   font-size: 0.88rem;
 }
 
-.footer-legal {
-  margin: 0.18rem 0 0;
-  font-size: 0.78rem;
-  color: var(--muted);
-}
-
 .footer-links {
   display: flex;
   gap: 1.25rem;
