@@ -161,6 +161,8 @@ final class WebHost: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
             return
         }
 
+        if Sso.shared.takes(navigationAction, in: webView, app: "com.openvibes.pingset", device: Host.current().localizedName ?? "Mac") { decisionHandler(.cancel); return }
+        if Sso.shared.lets(navigationAction, server: model.server) { decisionHandler(.allow); return }
         let sameSite = url.host == model.server?.host && url.port == model.server?.port
         if url.scheme == "about" || url.scheme == "blob" || url.scheme == "data" || (sameSite && navigationAction.targetFrame != nil) {
             decisionHandler(.allow)
