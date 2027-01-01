@@ -365,7 +365,7 @@ class Database:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
         self._conns_lock = threading.Lock()
-        self._conns: set[sqlite3.Connection] = set()
+        self._conns: dict[threading.Thread, sqlite3.Connection] = {}
         self._init_schema()
 
     def _open_conn(self, *, autocommit: bool = True) -> sqlite3.Connection:
@@ -408,12 +408,22 @@ class Database:
             self._local.tx_depth = 0
             self._local.after = []
             with self._conns_lock:
-                self._conns.add(c)
+                self._close_ended_threads()
+                self._conns[threading.current_thread()] = c
         return c
+
+    def _close_ended_threads(self) -> None:
+        """Close what ended threads left open: the web server's worker threads come and go all day,
+        and each connection holds two open files. Call with `_conns_lock` held."""
+        for thread in [t for t in self._conns if not t.is_alive()]:
+            try:
+                self._conns.pop(thread).close()
+            except sqlite3.Error:
+                pass
 
     def close(self) -> None:
         with self._conns_lock:
-            conns = list(self._conns)
+            conns = list(self._conns.values())
             self._conns.clear()
         for c in conns:
             try:
