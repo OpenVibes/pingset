@@ -39,8 +39,15 @@ struct User: Codable, Hashable, Identifiable {
     /// "person" or "agent" (CONTRACT §10); older servers leave it out.
     @D<Blank> var kind: String
     var agent: AgentStatus?
+    /// Only on my own account, and only from servers with rights (0.4.0): what an admin switched on.
+    var admin: Bool?
+    var features: [String]?
 
-    var isAdmin: Bool { role == "owner" || role == "admin" }
+    var isAdmin: Bool { role == "owner" || role == "admin" || admin == true }
+    /// Older servers don't name features; nothing is hidden there.
+    func may(_ feature: String) -> Bool { isAdmin || features == nil || features!.contains(feature) }
+    /// An admin hasn't let this account in yet.
+    var waiting: Bool { features != nil && status == "waiting" && !may("chat") }
     var isAgent: Bool { kind == "agent" }
 }
 
@@ -262,6 +269,9 @@ struct Storage: Codable, Hashable {
 struct Health: Codable { var status: String?; var app: String?; var version: String?; var registrationOpen: Bool? }
 struct AuthStatus: Codable { var hasUsers: Bool; var registrationOpen: Bool; var inviteRequired: Bool }
 struct AuthResult: Codable { var token: String; var user: User }
+/// `GET /auth/state`, from 0.4.0 on.
+struct AuthState: Codable { var sso: SsoButton? }
+struct SsoButton: Codable { var name: String? }
 
 // Response envelopes.
 struct UserEnv: Codable { var user: User }

@@ -304,7 +304,8 @@ struct ContactsView: View {
                 }
             }
             if people.isEmpty {
-                Text(query.isEmpty ? "Nobody else is on this server yet. Invite people from Settings → Admin." : "No one found")
+                Text(!query.isEmpty ? "No one found" : store.may("people") ? "Nobody else is on this server yet." + (store.me?.isAdmin == true ? " Invite people from Settings → Admin." : "")
+                     : "People who write to you show up here. To find others yourself, ask an admin of this server.")
                     .font(.subheadline).foregroundStyle(C.muted).frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(Color.clear)
             }
         }

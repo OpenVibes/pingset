@@ -87,6 +87,7 @@ struct ServerSetupView: View {
 struct AuthView: View {
     @Environment(Store.self) private var store
     @State private var status: AuthStatus?
+    @State private var sso: SsoButton?
     @State private var register = false
     @State private var email = ""
     @State private var password = ""
@@ -104,6 +105,25 @@ struct AuthView: View {
                         .font(.title.weight(.bold)).foregroundStyle(C.text)
                     Text(store.server?.host() ?? "").font(.subheadline).foregroundStyle(C.muted)
                 }
+                if let sso {
+                    Button { Task { await single() } } label: {
+                        Label("Continue with \(sso.name ?? "single sign-on")", systemImage: "key")
+                            .font(.body.weight(.semibold)).foregroundStyle(C.text)
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(hex: 0x3A4555)))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(busy)
+                    Text("or with your email").font(.footnote).foregroundStyle(C.muted).frame(maxWidth: .infinity)
+                }
+                if status?.hasUsers != false {
+                    Picker("", selection: $register) {
+                        Text("Sign in").tag(false)
+                        Text("Create account").tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .onChange(of: register) { error = nil }
+                }
                 if register {
                     TextField("Display name", text: $name).textContentType(.name).field()
                 }
@@ -113,6 +133,7 @@ struct AuthView: View {
                 SecureField("Password", text: $password)
                     .textContentType(register ? .newPassword : .password).field()
                     .onSubmit { Task { await submit() } }
+                if register { Text("At least 10 characters.").font(.footnote).foregroundStyle(C.muted) }
                 if register && status?.inviteRequired == true {
                     TextField("Invite code", text: $invite).textInputAutocapitalization(.never).autocorrectionDisabled().field()
                 }
@@ -121,11 +142,11 @@ struct AuthView: View {
                     if busy { ProgressView().tint(C.accentInk) } else { Text(register ? "Create account" : "Sign in") }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(busy || email.isEmpty || password.count < 6 || (register && name.isEmpty))
+                .disabled(busy || email.isEmpty || password.count < (register ? 10 : 6) || (register && name.isEmpty))
 
                 if status?.hasUsers != false {
-                    Button(register ? "I already have an account" : "Create an account") { register.toggle(); error = nil }
-                        .font(.subheadline).foregroundStyle(C.accent)
+                    Text(register ? "An admin of this server decides what you may use." : "Forgot your password? An admin of this server can set a new one.")
+                        .font(.footnote).foregroundStyle(C.muted)
                 }
                 Button("Use a different server") { store.changeServer() }
                     .font(.subheadline).foregroundStyle(C.muted)
@@ -137,7 +158,14 @@ struct AuthView: View {
         .task {
             status = try? await store.api.call("GET", "/auth/status")
             if status?.hasUsers == false { register = true }
+            sso = (try? await store.api.call("GET", "/auth/state", as: AuthState.self))?.sso       // older servers don't have it
         }
+    }
+
+    private func single() async {
+        busy = true; error = nil
+        defer { busy = false }
+        do { try await store.single() } catch Sso.Trouble.cancelled {} catch { self.error = error.localizedDescription }
     }
 
     private func submit() async {
@@ -152,5 +180,32 @@ struct AuthView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// Signed in, but chats aren't switched on for this account, or an admin hasn't let it in yet.
+struct NothingView: View {
+    @Environment(Store.self) private var store
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            BrandMark(size: 56)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(store.me?.waiting == true ? "Waiting for an admin" : "Nothing is switched on yet").font(.title.weight(.bold)).foregroundStyle(C.text)
+                Text(store.me?.waiting == true ? "Your account is ready. An admin of this server has to let you in first."
+                     : "Your account works, but chats aren't switched on for it. Ask an admin of this server.")
+                    .foregroundStyle(C.muted)
+                Text(store.me?.email ?? "").font(.footnote).foregroundStyle(C.muted).padding(.top, 4)
+            }
+            Button { Task { busy = true; await store.lookAgain(); busy = false } } label: {
+                if busy { ProgressView().tint(C.accentInk) } else { Text("Look again") }
+            }
+            .buttonStyle(PrimaryButtonStyle()).disabled(busy)
+            Button("Sign out") { Task { await store.signOut() } }.font(.subheadline).foregroundStyle(C.muted)
+        }
+        .padding(24)
+        .frame(maxWidth: 480, maxHeight: .infinity)
+        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(20)); await store.lookAgain() } }
     }
 }

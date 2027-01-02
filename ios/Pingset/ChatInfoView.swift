@@ -49,6 +49,7 @@ struct ChatInfoView: View {
                     .listRowBackground(Color.clear)
                 }
 
+                if store.may("summaries") {
                 Section("AI summary") {
                     if let s = summary {
                         if s.available == false {
@@ -70,6 +71,7 @@ struct ChatInfoView: View {
                     .disabled(summarizing)
                 }
                 .rowBackground(look)
+                }
 
                 Section {
                     NavigationLink { ChatSearchView(chatId: chatId, mode: .media) } label: { Label("Media, files and links", systemImage: "photo.on.rectangle") }

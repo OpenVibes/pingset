@@ -49,6 +49,10 @@ final class Store {
     }
 
     var myId: String { me?.id ?? "" }
+    /// Signed in, but chats aren't switched on for this account (or it still waits for an admin).
+    var shutOut: Bool { me.map { !$0.may("chat") } ?? false }
+    /// Before the server has answered, nothing is hidden.
+    func may(_ feature: String) -> Bool { me?.may(feature) ?? true }
 
     init() {
         api.base = server
@@ -60,6 +64,7 @@ final class Store {
             let reconnected = s == .open && self.socketStatus != .open && self.loadedChats
             self.socketStatus = s
             if reconnected { Task { await self.refreshAfterReconnect() } }
+            if s == .closed, self.phase == .main { Task { await self.lookAgain() } }      // the server hangs up when rights change
         }
         socket.onUnauthorized = { [weak self] in self?.signedOut() }
         phase = server == nil ? .setup : (api.token == nil ? .login : .main)
@@ -78,6 +83,7 @@ final class Store {
         do {
             me = try await api.call("GET", "/auth/me", as: UserEnv.self).user
             phase = .main
+            guard !shutOut else { return }
             connectSocket()
             async let a: Void = loadChats()
             async let b: Void = loadUsers()
@@ -106,6 +112,28 @@ final class Store {
         if let invite, !invite.isEmpty { body["invite_code"] = invite }
         let r: AuthResult = try await api.call("POST", "/auth/register", body: body)
         await adopt(r)
+    }
+
+    /// Single sign-on in the system's sign-in window.
+    func single() async throws {
+        guard let server else { throw Sso.Trouble.address }
+        let device = "Pingset on \(UIDevice.current.model)"
+        let a = try await Sso.shared.begin(server: server, app: "com.openvibes.pingset", device: device)
+        let r: AuthResult = try await api.call("POST", "/auth/sso/finish", body: ["code": a.code, "verifier": a.verifier, "device": device])
+        await adopt(r)
+    }
+
+    /// Asks again what this account may do. Quiet when nobody answers.
+    func lookAgain() async {
+        guard api.token != nil, let u = try? await api.call("GET", "/auth/me", as: UserEnv.self).user, api.token != nil else { return }
+        let was = shutOut
+        me = u
+        if shutOut {
+            guard !was else { return }
+            calls.hangUp(notify: false)
+            socket.disconnect()
+            chats = []; archived = []; messages = [:]; loadedChats = false; selectedChat = nil
+        } else if was { await start() }
     }
 
     private func adopt(_ r: AuthResult) async {
@@ -145,6 +173,9 @@ final class Store {
 
     func foreground() {
         isActive = true
+        guard api.token != nil else { return }
+        Task { await lookAgain() }
+        guard !shutOut else { return }
         socket.kick()
         Task { await loadChats() }
         if let visibleChat { markRead(visibleChat) }

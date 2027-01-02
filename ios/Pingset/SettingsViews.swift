@@ -51,7 +51,7 @@ struct SettingsView: View {
                 row(.privacy, "Privacy & security", "lock", 0x1D4ED8)
                 row(.storage, "Storage & data", "internaldrive", 0x7C3AED)
                 row(.stickers, "Stickers", "face.smiling", 0xB45309)
-                row(.ai, "AI access & MCP", "cpu", 0xBE185D)
+                if store.may("agents") { row(.ai, "AI access & MCP", "cpu", 0xBE185D) }
                 if store.me?.isAdmin == true { row(.admin, "Admin", "person.badge.key", 0x15803D) }
             }
             .rowBackground(look)
@@ -240,10 +240,16 @@ struct PrivacyView: View {
             .rowBackground(look)
             Section {
                 SecureField("Current password", text: $current).textContentType(.password)
-                SecureField("New password (6+ characters)", text: $next).textContentType(.newPassword)
-                Button("Change password") { Task { await change() } }.disabled(current.isEmpty || next.count < 6)
+                SecureField("New password (10+ characters)", text: $next).textContentType(.newPassword)
+                Button("Change password") { Task { await change() } }.disabled(current.isEmpty || next.count < 10)
             } header: { Text("Password") } footer: { Text("Changing it signs out your other devices and voids old file links.") }
             .rowBackground(look)
+            if store.me?.features != nil, let url = store.server.flatMap({ URL(string: $0.absoluteString + "/app/#/settings/profile") }) {
+                Section {
+                    Link("Single sign-on and devices", destination: url)
+                } footer: { Text("Opens your account in the browser.") }
+                .rowBackground(look)
+            }
             Section {
                 Button("Sign out everywhere", role: .destructive) { confirmAll = true }
             } footer: { Text("Ends every session and revokes every API key on this account.") }
@@ -562,6 +568,12 @@ struct AdminView: View {
                 }
             }
             .rowBackground(look)
+            if store.me?.features != nil, let url = store.server.flatMap({ URL(string: $0.absoluteString + "/app/#/settings/people") }) {
+                Section {
+                    Link("People and rights", destination: url)
+                } footer: { Text("Who may chat, find others, make groups and connect agents. Opens in the browser.") }
+                .rowBackground(look)
+            }
             Section("\(users.count) accounts") {
                 ForEach(users) { u in
                     HStack(spacing: 12) {

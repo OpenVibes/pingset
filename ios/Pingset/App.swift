@@ -55,7 +55,7 @@ struct Root: View {
             switch store.phase {
             case .setup: ServerSetupView()
             case .login: AuthView()
-            case .main: MainTabs()
+            case .main: if store.shutOut { NothingView() } else { MainTabs() }
             }
             if let call = calls.incoming { IncomingCallBanner(call: call).transition(.move(edge: .top).combined(with: .opacity)) }
             if let t = store.toast {

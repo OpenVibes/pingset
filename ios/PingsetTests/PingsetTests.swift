@@ -282,3 +282,23 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(m.facts, [])
     }
 }
+
+final class RightsTests: XCTestCase {
+    private func user(_ json: String) throws -> User { try JSONDecoder.pingset.decode(User.self, from: Data(json.utf8)) }
+
+    func testOlderServersHideNothing() throws {
+        let u = try user(#"{"id":"u1","email":"maya@example.com","display_name":"Maya","role":"member","status":"waiting"}"#)
+        XCTAssertTrue(u.may("chat"))
+        XCTAssertFalse(u.waiting)
+    }
+
+    func testOnlyWhatIsSwitchedOn() throws {
+        let u = try user(#"{"id":"u1","role":"member","admin":false,"features":["chat"],"status":""}"#)
+        XCTAssertTrue(u.may("chat"))
+        XCTAssertFalse(u.may("groups"))
+        let none = try user(#"{"id":"u1","role":"member","admin":false,"features":[],"status":"waiting"}"#)
+        XCTAssertFalse(none.may("chat"))
+        XCTAssertTrue(none.waiting)
+        XCTAssertTrue(try user(#"{"id":"u1","role":"admin","admin":true,"features":[]}"#).may("groups"))
+    }
+}

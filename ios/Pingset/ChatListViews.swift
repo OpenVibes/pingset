@@ -128,7 +128,7 @@ struct ChatListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button { newChat = true } label: { Label("New chat", systemImage: "square.and.pencil") }
-                    Button { nav.newGroup = true } label: { Label("New group", systemImage: "person.3") }
+                    if store.may("groups") { Button { nav.newGroup = true } label: { Label("New group", systemImage: "person.3") } }
                 } label: { Image(systemName: "square.and.pencil") }
             }
         }
