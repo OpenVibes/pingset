@@ -11,7 +11,7 @@
 
 - Bearer token in `Authorization: Bearer <token>` OR cookie `pingset_session=<token>`.
 - The cookie alone may read. To write with it, a page also sends `X-Pingset: 1`. Requests with a Bearer token don't need that.
-- WebSocket auth: `/api/v1/ws?token=<pss_token>`, or the cookie for a page from the same host. The server closes it with 4401 (signed out) or 4403 (rights changed): ask `GET /auth/me`, then connect again.
+- WebSocket auth: `/api/v1/ws?token=<pss_token>`, or the cookie for a page from the same host. The server closes it with 4401 (signed out) or 4403 (rights changed): ask `GET /auth/me`, then connect again. The server never writes a token, a file's signature or a sign-on code into its log.
 - Public endpoints (no auth): `GET /`, `GET /app/*`, `GET /api/v1/health`, `GET /api/v1/auth/status`, `GET /api/v1/auth/state`, `/api/v1/auth/sso/*`, `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/media/{media_id}` (requires valid HMAC `exp` + `sig`).
 
 ### Health & Auth Status

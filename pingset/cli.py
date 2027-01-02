@@ -14,6 +14,7 @@ from pingset.agents import AgentStore
 from pingset.app import create_app
 from pingset.config import load_settings
 from pingset.db import Database
+from pingset.logs import log_config
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -75,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
             host=args.host,
             port=args.port,
             log_level=args.log_level,
+            log_config=log_config(),
         )
         return 0
     if args.command == "admin":
