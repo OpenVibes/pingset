@@ -70,12 +70,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openvibes.pingset.data.Chat
+import com.openvibes.pingset.data.Feature
 import com.openvibes.pingset.data.Message
 import com.openvibes.pingset.data.SearchResult
 import com.openvibes.pingset.data.User
 import com.openvibes.pingset.data.chatRowPreview
 import com.openvibes.pingset.data.formatListTime
 import com.openvibes.pingset.data.lastSeenText
+import com.openvibes.pingset.data.may
 import com.openvibes.pingset.data.previewText
 import com.openvibes.pingset.data.agentStatusText
 import com.openvibes.pingset.data.typingText
@@ -181,6 +183,7 @@ fun ChatListScreen(nav: NavState) {
                     shown.isEmpty() && (results == null || query.isEmpty()) -> {
                         if (query.isNotEmpty()) EmptyState(Icons.Rounded.Search, "No matches", if (searching) "Searching…" else "No chat matches “${query.trim()}”.")
                         else if (archived) EmptyState(Icons.Rounded.Archive, "Nothing archived", "Archived chats show up here. Swipe a chat to archive it.")
+                        else if (!me.may(Feature.PEOPLE)) EmptyState(Icons.AutoMirrored.Rounded.Chat, "No chats yet", "When somebody writes to you, the chat opens here and you can answer.")
                         else EmptyState(Icons.AutoMirrored.Rounded.Chat, "No chats yet", "Start a conversation with someone on your server.") {
                             PrimaryButton("New chat", onClick = { nav.push(Route.NewChat) })
                         }
@@ -205,19 +208,19 @@ fun ChatListScreen(nav: NavState) {
                     }
                 }
             }
-            if (!archived) {
+            if (!archived && (me.may(Feature.PEOPLE) || me.may(Feature.GROUPS))) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
                     FloatingActionButton(
                         onClick = { fabMenu = true }, containerColor = ping.accent, contentColor = ping.onAccent,
                         shape = RoundedCornerShape(14.dp),
                     ) { Icon(Icons.Rounded.Edit, "New chat") }
                     DropdownMenu(fabMenu, { fabMenu = false }, containerColor = ping.elevated) {
-                        DropdownMenuItem(
+                        if (me.may(Feature.PEOPLE)) DropdownMenuItem(
                             text = { Text("New chat", color = ping.text) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Chat, null, tint = ping.muted) },
                             onClick = { fabMenu = false; nav.push(Route.NewChat) },
                         )
-                        DropdownMenuItem(
+                        if (me.may(Feature.GROUPS)) DropdownMenuItem(
                             text = { Text("New group", color = ping.text) },
                             leadingIcon = { Icon(Icons.Rounded.GroupAdd, null, tint = ping.muted) },
                             onClick = { fabMenu = false; nav.push(Route.NewGroup) },
@@ -405,7 +408,7 @@ fun NewChatScreen(nav: NavState) {
         TopBar("New chat", onBack = { nav.pop() })
         SearchBox(query, { query = it }, "Search people")
         LazyColumn(Modifier.weight(1f)) {
-            item(key = "new-group") {
+            if (me.may(Feature.GROUPS)) item(key = "new-group") {
                 Row(
                     Modifier.fillMaxWidth().clickable { nav.pop(); nav.push(Route.NewGroup) }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,

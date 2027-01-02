@@ -44,6 +44,7 @@ class ConnectionService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        running = true
         feedJob?.cancel()
         val feedSync = (application as PingsetApp).feedSync
         feedJob = store.scope.launch {
@@ -57,7 +58,7 @@ class ConnectionService : Service() {
         }
         job?.cancel()
         job = store.scope.launch {
-            combine(store.ws.status, store.prefsStore.prefs, store.phase) { s, p, ph -> Triple(s, p.stayConnected, ph) }.collect { (status, stay, phase) ->
+            combine(store.ws.status, store.prefsStore.prefs, store.phase, store.me) { s, p, ph, _ -> Triple(s, p.stayConnected && store.mayChat, ph) }.collect { (status, stay, phase) ->
                 if (!stay || phase != Phase.SignedIn) {
                     stopSelf()
                 } else {
@@ -95,12 +96,16 @@ class ConnectionService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         job?.cancel()
         feedJob?.cancel()
         super.onDestroy()
     }
 
     companion object {
+        @Volatile var running = false
+            private set
+
         /** Starts or stops the service to match the "Stay connected" switch and the sign-in state. */
         fun sync(ctx: Context, enabled: Boolean) {
             val i = Intent(ctx, ConnectionService::class.java)

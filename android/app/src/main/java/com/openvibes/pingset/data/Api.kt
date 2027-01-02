@@ -108,6 +108,7 @@ class Api(
     val client: OkHttpClient,
     private val tokenProvider: () -> String?,
     private val onUnauthorized: () -> Unit = {},
+    private val onForbidden: () -> Unit = {},
 ) {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -146,6 +147,7 @@ class Api(
         }
         if (!ok) {
             if (code == 401 && auth && tokenProvider() != null) onUnauthorized()
+            if (code == 403 && auth) onForbidden()
             throw ApiException(code, errorMessage(code, text))
         }
         return text
@@ -185,17 +187,25 @@ class Api(
     suspend fun health() = call(Health.serializer(), "GET", "/health", auth = false)
     suspend fun authStatus() = call(AuthStatus.serializer(), "GET", "/auth/status", auth = false)
 
-    suspend fun login(email: String, password: String) = call(
+    suspend fun authState() = call(AuthState.serializer(), "GET", "/auth/state", auth = false)
+
+    suspend fun login(email: String, password: String, device: String) = call(
         AuthResponse.serializer(), "POST", "/auth/login",
-        json = buildJsonObject { put("email", email); put("password", password) }, auth = false,
+        json = buildJsonObject { put("email", email); put("password", password); put("device", device) }, auth = false,
     )
 
-    suspend fun register(email: String, password: String, displayName: String, inviteCode: String?) = call(
+    suspend fun register(email: String, password: String, displayName: String, inviteCode: String?, device: String) = call(
         AuthResponse.serializer(), "POST", "/auth/register",
         json = buildJsonObject {
-            put("email", email); put("password", password); put("display_name", displayName)
+            put("email", email); put("password", password); put("display_name", displayName); put("device", device)
             if (!inviteCode.isNullOrBlank()) put("invite_code", inviteCode.trim())
         }, auth = false,
+    )
+
+    /** The session after single sign-on in the browser (see [Sso]). */
+    suspend fun finish(code: String, verifier: String, device: String) = call(
+        AuthResponse.serializer(), "POST", "/auth/sso/finish",
+        json = buildJsonObject { put("code", code); put("verifier", verifier); put("device", device) }, auth = false,
     )
 
     suspend fun logout() = ok("POST", "/auth/logout")
@@ -473,9 +483,15 @@ class Api(
 }
 
 /** Probes a server address before sign-in (no token). */
-suspend fun probeServer(client: OkHttpClient, baseUrl: String): Pair<Health, AuthStatus> {
+suspend fun probeServer(client: OkHttpClient, baseUrl: String): ServerInfo {
     val api = Api(baseUrl, client, { null })
     val h = api.health()
     if (h.app != "pingset") throw ApiException(0, "That doesn't look like a Pingset server.")
-    return h to api.authStatus()
+    val status = api.authStatus()
+    val state = try {
+        api.authState()
+    } catch (e: ApiException) {
+        if (e.status == 404) AuthState() else null      // a server from before it, or no clear answer
+    }
+    return ServerInfo(baseUrl, h, status, state)
 }

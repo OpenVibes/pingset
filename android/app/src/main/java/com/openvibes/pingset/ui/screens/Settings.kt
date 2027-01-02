@@ -2,6 +2,7 @@ package com.openvibes.pingset.ui.screens
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -86,14 +88,17 @@ import com.openvibes.pingset.data.ActivityItem
 import com.openvibes.pingset.data.ApiException
 import com.openvibes.pingset.data.ApiKey
 import com.openvibes.pingset.data.Density
+import com.openvibes.pingset.data.Feature
 import com.openvibes.pingset.data.Invite
 import com.openvibes.pingset.data.MediaRef
 import com.openvibes.pingset.data.Storage
 import com.openvibes.pingset.data.TextSize
 import com.openvibes.pingset.data.ThemeChoice
 import com.openvibes.pingset.data.User
+import com.openvibes.pingset.data.accountPage
 import com.openvibes.pingset.data.formatBytes
 import com.openvibes.pingset.data.formatListTime
+import com.openvibes.pingset.data.may
 import com.openvibes.pingset.ui.Avatar
 import com.openvibes.pingset.ui.ConfirmDialog
 import com.openvibes.pingset.ui.ErrorState
@@ -165,6 +170,7 @@ private fun SettingsPage(title: String, nav: NavState, content: @Composable () -
 @Composable
 fun SettingsScreen(nav: NavState) {
     val store = LocalStore.current
+    val ctx = LocalContext.current
     val me by store.me.collectAsState()
     Column(Modifier.fillMaxSize().background(ping.bg)) {
         TopBar("Settings")
@@ -186,13 +192,23 @@ fun SettingsScreen(nav: NavState) {
             SectionLabel("Account")
             SettingRow(Icons.Rounded.Person, "Profile", "Name, about, status, photo", onClick = { nav.push(Route.Profile) })
             SettingRow(Icons.Rounded.Lock, "Privacy and security", "Blocked people, password, sign out", onClick = { nav.push(Route.Privacy) })
+            // Servers from before shared accounts have no such page.
+            if (me?.features != null) SettingRow(Icons.Rounded.ManageAccounts, "People and account", "Opens the web app in your browser", onClick = {
+                try {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(accountPage(store.serverUrl.value.orEmpty(), me?.isAdmin == true))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: ActivityNotFoundException) {
+                    store.toast("This phone has no browser.")
+                }
+            })
             SectionLabel("App")
             SettingRow(Icons.Rounded.Notifications, "Notifications", "Stay connected, messages, calls", onClick = { nav.push(Route.Notifications) })
             SettingRow(Icons.Rounded.Palette, "Appearance", "Theme, density, text size", onClick = { nav.push(Route.Appearance) })
             SettingRow(Icons.Rounded.Storage, "Storage and data", "What your chats are using", onClick = { nav.push(Route.Storage) })
             SettingRow(Icons.Rounded.EmojiEmotions, "Stickers", "Packs and your own stickers", onClick = { nav.push(Route.Stickers) })
-            SectionLabel("Connected tools")
-            SettingRow(Icons.Rounded.AutoAwesome, "AI access and MCP", "Keys for assistants, activity log", onClick = { nav.push(Route.Ai) })
+            if (me.may(Feature.AGENTS)) {
+                SectionLabel("Connected tools")
+                SettingRow(Icons.Rounded.AutoAwesome, "AI access and MCP", "Keys for assistants, activity log", onClick = { nav.push(Route.Ai) })
+            }
             if (me?.isAdmin == true) {
                 SectionLabel("Administration")
                 SettingRow(Icons.Rounded.AdminPanelSettings, "Admin", "Users, invites, registration", onClick = { nav.push(Route.Admin) })
@@ -366,7 +382,7 @@ fun PrivacyScreen(nav: NavState) {
         SettingRow(Icons.AutoMirrored.Rounded.Logout, "Sign out everywhere", "Ends every session and revokes API keys", danger = true, onClick = { confirmAll = true })
     }
     if (showPassword) ChangePasswordDialog { showPassword = false }
-    if (confirmOut) ConfirmDialog("Sign out?", "You'll need your password to come back. Your server address is kept.", "Sign out", onConfirm = { scope.launch { store.signOut(false) } }, onDismiss = { confirmOut = false })
+    if (confirmOut) ConfirmDialog("Sign out?", "You'll have to sign in again to come back. Your server address is kept.", "Sign out", onConfirm = { scope.launch { store.signOut(false) } }, onDismiss = { confirmOut = false })
     if (confirmAll) ConfirmDialog("Sign out everywhere?", "Every session and every AI access key stops working immediately.", "Sign out everywhere", danger = true, onConfirm = { scope.launch { store.signOut(true) } }, onDismiss = { confirmAll = false })
 }
 

@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.openvibes.pingset.data.Chat
 import com.openvibes.pingset.data.DisappearingOptions
+import com.openvibes.pingset.data.Feature
 import com.openvibes.pingset.data.Member
 import com.openvibes.pingset.data.Message
 import com.openvibes.pingset.data.Summary
@@ -83,6 +84,7 @@ import com.openvibes.pingset.data.disappearingLabel
 import com.openvibes.pingset.data.formatBytes
 import com.openvibes.pingset.data.formatListTime
 import com.openvibes.pingset.data.lastSeenText
+import com.openvibes.pingset.data.may
 import com.openvibes.pingset.data.previewText
 import com.openvibes.pingset.ui.Avatar
 import com.openvibes.pingset.ui.ConfirmDialog
@@ -198,7 +200,7 @@ fun ChatInfoScreen(chatId: String, nav: NavState) {
             SettingRow(Icons.Rounded.PushPin, "Pinned messages", onClick = { nav.push(Route.Starred(chatId, pinned = true)) })
             SettingRow(Icons.Rounded.Star, "Starred messages", onClick = { nav.push(Route.Starred(chatId)) })
         }
-        item {
+        if (me.may(Feature.SUMMARIES)) item {
             SectionLabel("AI summary")
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 if (summary != null) {
@@ -226,7 +228,7 @@ fun ChatInfoScreen(chatId: String, nav: NavState) {
         if (chat.isGroup) {
             item {
                 SectionLabel("Members")
-                if (iAmAdmin) SettingRow(Icons.Rounded.PersonAdd, "Add members", onClick = { showAdd = true })
+                if (iAmAdmin && me.may(Feature.GROUPS)) SettingRow(Icons.Rounded.PersonAdd, "Add members", onClick = { showAdd = true })
             }
             items(chat.members, key = { it.userId }) { m ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -347,12 +349,13 @@ private fun EditGroupDialog(chat: Chat, onDismiss: () -> Unit, onSave: (String, 
 private fun AddMembersSheet(chat: Chat, onDismiss: () -> Unit, onAdd: (List<String>) -> Unit) {
     val store = LocalStore.current
     val users by store.users.collectAsState()
+    val me by store.me.collectAsState()
     var picked by remember { mutableStateOf(setOf<String>()) }
     val candidates = users.filter { u -> chat.members.none { it.userId == u.id } && !u.isBlocked }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = ping.elevated) {
         Column(Modifier.navigationBarsPadding().fillMaxWidth().padding(bottom = 12.dp)) {
             Text("Add members", color = ping.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            if (candidates.isEmpty()) Text("Everyone on this server is already in the group.", color = ping.muted, modifier = Modifier.padding(20.dp))
+            if (candidates.isEmpty()) Text(if (me.may(Feature.PEOPLE)) "Everyone on this server is already in the group." else "Everybody you know here is already in the group.", color = ping.muted, modifier = Modifier.padding(20.dp))
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(candidates, key = { it.id }) { u ->
                     val on = u.id in picked

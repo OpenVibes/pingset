@@ -48,19 +48,18 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openvibes.pingset.data.Feature
 import com.openvibes.pingset.data.Phase
 import com.openvibes.pingset.data.PingsetStore
-import com.openvibes.pingset.data.ServerInfo
 import com.openvibes.pingset.data.ThemeChoice
+import com.openvibes.pingset.data.may
 import com.openvibes.pingset.data.normalizeServerUrl
 import com.openvibes.pingset.ui.screens.AdminScreen
 import com.openvibes.pingset.ui.screens.AgentProfileScreen
@@ -79,10 +78,10 @@ import com.openvibes.pingset.ui.screens.InCallScreen
 import com.openvibes.pingset.ui.screens.IncomingCallScreen
 import com.openvibes.pingset.ui.screens.NewChatScreen
 import com.openvibes.pingset.ui.screens.NewGroupScreen
+import com.openvibes.pingset.ui.screens.NoAccessScreen
 import com.openvibes.pingset.ui.screens.NotificationsScreen
 import com.openvibes.pingset.ui.screens.PrivacyScreen
 import com.openvibes.pingset.ui.screens.ProfileScreen
-import com.openvibes.pingset.ui.screens.ServerSetupScreen
 import com.openvibes.pingset.ui.screens.ServerInfoScreen
 import com.openvibes.pingset.ui.screens.SettingsScreen
 import com.openvibes.pingset.ui.screens.SharedMediaScreen
@@ -113,6 +112,7 @@ data class StartupIntent(
 fun PingsetRoot(store: PingsetStore, startup: StartupIntent?, onStartupConsumed: () -> Unit) {
     val prefs by store.prefsStore.prefs.collectAsState()
     val phase by store.phase.collectAsState()
+    val me by store.me.collectAsState()
     val nav = remember { NavState() }
 
     PingsetTheme(prefs) {
@@ -123,8 +123,11 @@ fun PingsetRoot(store: PingsetStore, startup: StartupIntent?, onStartupConsumed:
             Box(Modifier.fillMaxSize().background(ping.bg)) {
                 when (phase) {
                     Phase.Booting -> Box(Modifier.fillMaxSize().background(ping.bg))
-                    Phase.SignedOut -> SignedOutFlow(store)
-                    Phase.SignedIn -> MainShell(store, nav)
+                    Phase.SignedOut -> AuthScreen(store)
+                    Phase.SignedIn -> if (me.may(Feature.CHAT)) MainShell(store, nav) else {
+                        LaunchedEffect(Unit) { nav.stack.clear(); nav.tab = Tab.Chats }
+                        NoAccessScreen(store)
+                    }
                 }
                 SnackbarHost(
                     snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding(),
@@ -206,20 +209,6 @@ private suspend fun handleStartup(store: PingsetStore, nav: NavState, s: Startup
     }
 }
 
-// ------------------------------------------------------------------------- signed out
-
-@Composable
-private fun SignedOutFlow(store: PingsetStore) {
-    val savedServer by store.serverUrl.collectAsState()
-    var info by remember { mutableStateOf<ServerInfo?>(null) }
-    val showAuth = savedServer != null
-    if (!showAuth) {
-        ServerSetupScreen(store) { info = it; store.rememberServer(it.baseUrl) }
-    } else {
-        AuthScreen(store, savedServer!!, info?.takeIf { it.baseUrl == savedServer }, onChangeServer = { info = null; store.changeServer() })
-    }
-}
-
 // ------------------------------------------------------------------------- signed in
 
 @Composable
@@ -227,6 +216,10 @@ private fun MainShell(store: PingsetStore, nav: NavState) {
     val prefs by store.prefsStore.prefs.collectAsState()
     val callState by store.callManager.state.collectAsState()
     val incoming by store.incomingCall.collectAsState()
+    val me by store.me.collectAsState()
+    val agents by store.agents.collectAsState()
+    val tabs = tabsFor(me, agents.isNotEmpty())
+    LaunchedEffect(tabs, nav.tab) { if (nav.tab !in tabs) nav.go(Tab.Chats) }
 
     // Ask for notification permission once.
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -242,7 +235,7 @@ private fun MainShell(store: PingsetStore, nav: NavState) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         Box(Modifier.fillMaxSize()) {
-            if (wide) WideLayout(nav) else PhoneLayout(nav)
+            if (wide) WideLayout(nav, tabs) else PhoneLayout(nav, tabs)
             RouteLayer(nav, wide)
             when {
                 callState.call != null -> InCallScreen(store)
@@ -269,14 +262,14 @@ private fun TabContent(nav: NavState) {
 }
 
 @Composable
-private fun PhoneLayout(nav: NavState) {
+private fun PhoneLayout(nav: NavState, tabs: List<Tab>) {
     val store = LocalStore.current
     val chats by store.chatState.collectAsState()
     val unread = chats.chats.filter { !it.archived && !it.muted }.sumOf { it.unreadCount }
     Column(Modifier.fillMaxSize().background(ping.bg)) {
         Box(Modifier.weight(1f)) { TabContent(nav) }
         NavigationBar(containerColor = ping.surface, contentColor = ping.text, tonalElevation = 0.dp) {
-            Tab.entries.forEach { tab ->
+            tabs.forEach { tab ->
                 NavigationBarItem(
                     selected = nav.tab == tab,
                     onClick = { nav.go(tab) },
@@ -297,11 +290,11 @@ private fun PhoneLayout(nav: NavState) {
 }
 
 @Composable
-private fun WideLayout(nav: NavState) {
+private fun WideLayout(nav: NavState, tabs: List<Tab>) {
     Row(Modifier.fillMaxSize().background(ping.bg)) {
         NavigationRail(containerColor = ping.surface, contentColor = ping.text) {
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            Tab.entries.forEach { tab ->
+            tabs.forEach { tab ->
                 NavigationRailItem(
                     selected = nav.tab == tab, onClick = { nav.go(tab) },
                     icon = { Icon(tabIcons.getValue(tab), tab.label) },

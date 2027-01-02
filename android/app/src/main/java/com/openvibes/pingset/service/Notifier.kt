@@ -143,6 +143,13 @@ class Notifier(private val ctx: Context, private val store: PingsetStore) {
         seenPrefs.edit().putString(KEY_SEEN, now).apply()
     }
 
+    /** Chats were switched off: nothing of them stays on the phone's screen. What was shown is still remembered. */
+    fun quiet() {
+        history.clear()
+        needsYouChats.clear()
+        nm.cancelAll()
+    }
+
     /** Forget everything shown (sign-out). */
     fun reset() {
         seen.clear()

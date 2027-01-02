@@ -26,8 +26,22 @@ fun backoffSeconds(attempt: Int): Int = minOf(30, 1 shl attempt.coerceIn(0, 5))
 /** Close codes the server uses for "your session is no good" (CONTRACT §8 and the web client). */
 fun isSignedOutCode(code: Int) = code == 4401 || code == 4001 || code == 4003
 
+/** The server took the connection away because of this person's rights, not because of the session. */
+fun isRefusedCode(code: Int) = code == 4403
+
 /**
- * Auto-reconnecting WebSocket. Emits parsed [WsEvent]s; calls [onSignedOut] on auth rejection and
+ * The close code for an upgrade the server answered with plain HTTP. 403 means "not allowed now" and, since a refused
+ * upgrade has no other number, sometimes a dead session too: `/auth/me` tells which.
+ */
+fun rejectedUpgradeCode(http: Int?) = when (http) {
+    401 -> 4401
+    403 -> 4403
+    else -> -1
+}
+
+/**
+ * Auto-reconnecting WebSocket. Emits parsed [WsEvent]s; calls [onSignedOut] on auth rejection, [onRefused] when rights
+ * changed or are missing (it goes on trying, with the usual waits, until [disconnect]) and
  * [onReconnected] each time a connection (after the first) opens so callers can resync.
  */
 class WsClient(
@@ -41,6 +55,7 @@ class WsClient(
     val events: SharedFlow<WsEvent> = _events
 
     var onSignedOut: () -> Unit = {}
+    var onRefused: () -> Unit = {}
     var onOpened: (isReconnect: Boolean) -> Unit = {}
 
     private var socket: WebSocket? = null
@@ -55,7 +70,8 @@ class WsClient(
 
     @Synchronized
     fun connect(baseUrl: String, token: String) {
-        if (wanted && this.baseUrl == baseUrl && this.token == token && _status.value != WsStatus.Closed) return
+        // Closed but wanted: the next attempt is already waiting its turn (reconnectNow skips the wait).
+        if (wanted && this.baseUrl == baseUrl && this.token == token) return
         this.baseUrl = baseUrl
         this.token = token
         wanted = true
@@ -121,9 +137,7 @@ class WsClient(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (gen != generation) return
-                // A rejected upgrade (HTTP 401/403) means the token is no longer valid.
-                val code = response?.code
-                handleClosed(if (code == 401 || code == 403) 4401 else -1)
+                handleClosed(rejectedUpgradeCode(response?.code))
             }
         })
     }
@@ -149,6 +163,7 @@ class WsClient(
             return
         }
         if (!wanted) return
+        if (isRefusedCode(code)) onRefused()
         val wait = backoffSeconds(attempts++)
         reconnectJob?.cancel()
         reconnectJob = scope.launch {

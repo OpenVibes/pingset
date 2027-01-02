@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.openvibes.pingset.calls.CallHost
@@ -36,7 +37,8 @@ enum class Phase { Booting, SignedOut, SignedIn }
 
 data class Session(val baseUrl: String, val token: String)
 
-data class ServerInfo(val baseUrl: String, val health: Health, val status: AuthStatus)
+/** [state] is null when the server couldn't say. */
+data class ServerInfo(val baseUrl: String, val health: Health, val status: AuthStatus, val state: AuthState? = null)
 
 /**
  * App-wide state holder. The UI collects its flows; the foreground service and the notifier
@@ -56,6 +58,10 @@ class PingsetStore(val app: Application) : CallHost {
     private val _me = MutableStateFlow<User?>(null)
     val me: StateFlow<User?> = _me
     private var token: String? = null
+    private var askingRights = false
+
+    /** False while an admin has chats and calls switched off for this person, or hasn't let them in yet. */
+    val mayChat: Boolean get() = _me.value.may(Feature.CHAT)
 
     val chatState = MutableStateFlow(ChatState())
     private val _users = MutableStateFlow<List<User>>(emptyList())
@@ -104,6 +110,7 @@ class PingsetStore(val app: Application) : CallHost {
 
     init {
         ws.onSignedOut = { scope.launch { handleUnauthorized() } }
+        ws.onRefused = { scope.launch { checkRights() } }
         ws.onOpened = { reconnect -> if (reconnect) scope.launch { resync() } }
         scope.launch { ws.events.collect { onWsEvent(it) } }
         scope.launch {
@@ -141,25 +148,80 @@ class PingsetStore(val app: Application) : CallHost {
         api = makeApi(url)
         _me.value = tokens.cachedMe(app)
         _phase.value = Phase.SignedIn
-        startSession()
-        scope.launch {
-            try {
-                val fresh = api!!.me()
-                _me.value = fresh
-                tokens.cacheMe(app, fresh)
-            } catch (_: ApiException) {
+        if (mayChat) startSession()
+        scope.launch { checkRights() }
+    }
+
+    private fun makeApi(baseUrl: String) =
+        Api(baseUrl, http, { token }, { scope.launch { handleUnauthorized() } }, { scope.launch { checkRights() } })
+
+    // ------------------------------------------------------------------ rights
+
+    /** Asks the server what this person may use. Only its 401 signs out; without an answer everything stays as it is. */
+    suspend fun checkRights() {
+        if (askingRights) return
+        askingRights = true
+        try {
+            askRights()
+        } catch (_: ApiException) {
+        } finally {
+            askingRights = false
+        }
+    }
+
+    /** The "Look again" button: says so when nothing is different. */
+    suspend fun lookAgain() {
+        try {
+            askRights()
+            if (_phase.value == Phase.SignedIn && !mayChat) toast("Nothing has changed yet.")
+        } catch (e: ApiException) {
+            if (!e.isUnauthorized) toast(e.message.orEmpty())
+        }
+    }
+
+    private suspend fun askRights() {
+        val a = api ?: return
+        val fresh = a.me()
+        if (api !== a || fresh.id.isEmpty()) return     // signed out meanwhile, or not an answer
+        val before = _me.value
+        _me.value = fresh
+        tokens.cacheMe(app, fresh)
+        when {
+            sameRights(before, fresh) -> {}
+            !mayChat -> pause()
+            !before.may(Feature.CHAT) -> startSession()
+            else -> {
+                runCatching { _users.value = a.users() }
+                refreshAgents()
             }
         }
     }
 
-    private fun makeApi(baseUrl: String) = Api(baseUrl, http, { token }, { scope.launch { handleUnauthorized() } })
+    /** Still signed in, but without chats: the live connection, a call and what was on the screen end quietly. */
+    private fun pause() {
+        ws.disconnect()
+        callManager.cleanup()
+        forgetChats()
+    }
+
+    private fun forgetChats() {
+        _incoming.value = null
+        chatState.value = ChatState()
+        _users.value = emptyList()
+        _agents.value = emptyList()
+        _blocked.value = emptyList()
+        _calls.value = emptyList()
+        _pinned.value = emptyMap()
+        _chatErrors.value = emptyMap()
+        _chatsError.value = null
+        _openChatId.value = null
+    }
 
     fun apiFor(baseUrl: String) = Api(baseUrl, http, { null })
 
     suspend fun checkServer(input: String): ServerInfo {
         val url = normalizeServerUrl(input) ?: throw ApiException(0, "Type the address of your server, like 100.64.0.1:8850")
-        val (h, s) = probeServer(http, url)
-        return ServerInfo(url, h, s)
+        return probeServer(http, url)
     }
 
     fun rememberServer(url: String) {
@@ -169,15 +231,50 @@ class PingsetStore(val app: Application) : CallHost {
 
     suspend fun signIn(server: String, email: String, password: String) {
         val a = apiFor(server)
-        val r = a.login(email.trim(), password)
+        val r = a.login(email.trim(), password, device)
         completeSignIn(server, r)
         tokens.saveEmail(email.trim())
     }
 
     suspend fun register(server: String, email: String, password: String, name: String, invite: String?) {
-        val r = apiFor(server).register(email.trim(), password, name.trim(), invite)
+        val r = apiFor(server).register(email.trim(), password, name.trim(), invite, device)
         completeSignIn(server, r)
         tokens.saveEmail(email.trim())
+    }
+
+    private val device get() = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+
+    private val _signingIn = MutableStateFlow(false)
+    /** Back from the browser, fetching the session. */
+    val signingIn: StateFlow<Boolean> = _signingIn
+    val signInError = MutableStateFlow<String?>(null)
+
+    /** Opens the browser; [backFromBrowser] goes on when the person returns. False when the phone has none. */
+    fun single(server: String): Boolean {
+        rememberServer(server)      // also when Android closes the app behind the browser
+        return Sso.begin(app, server, device)
+    }
+
+    /** Runs in the store's own scope, so no screen that comes or goes can cut it off. */
+    fun backFromBrowser(answer: Sso.Answer?) {
+        if (_phase.value == Phase.SignedIn) return
+        if (answer == null) {
+            signInError.value = "That sign-in is no longer valid. Try again."
+            return
+        }
+        signInError.value = null
+        _signingIn.value = true
+        scope.launch {
+            try {
+                val r = apiFor(answer.server).finish(answer.code, answer.verifier, device)
+                completeSignIn(answer.server, r)
+                tokens.saveEmail(r.user.email)
+            } catch (e: ApiException) {
+                signInError.value = e.message
+            } finally {
+                _signingIn.value = false
+            }
+        }
     }
 
     private fun completeSignIn(server: String, r: AuthResponse) {
@@ -189,8 +286,9 @@ class PingsetStore(val app: Application) : CallHost {
         api = makeApi(server)
         _me.value = r.user
         chatState.value = ChatState()
+        signInError.value = null
         _phase.value = Phase.SignedIn
-        startSession()
+        if (mayChat) startSession()
     }
 
     fun lastEmail() = tokens.savedEmail().orEmpty()
@@ -207,6 +305,8 @@ class PingsetStore(val app: Application) : CallHost {
     }
 
     private suspend fun resync() {
+        checkRights()       // the reason for closing can get lost on the way
+        if (!mayChat) return
         refreshChats()
         refreshCalls()
         // Status events were missed while offline: the fresh agent list is the truth now.
@@ -229,15 +329,8 @@ class PingsetStore(val app: Application) : CallHost {
         token = null
         api = null
         _me.value = null
-        _incoming.value = null
-        chatState.value = ChatState()
-        _users.value = emptyList()
-        _agents.value = emptyList()
+        forgetChats()
         drafts.clear()
-        _blocked.value = emptyList()
-        _calls.value = emptyList()
-        _pinned.value = emptyMap()
-        _openChatId.value = null
         _phase.value = Phase.SignedOut
     }
 
@@ -617,6 +710,10 @@ class PingsetStore(val app: Application) : CallHost {
 
     fun discardLocal(m: Message) = removeLocal(m.chatId, m.id)
 
+    /** A 403 is an answer, not bad luck: the server's sentence stays with the message and it isn't sent again. */
+    private fun Message.failed(e: ApiException) =
+        if (e.isForbidden) copy(localState = LocalState.Failed, retry = null, refusal = e.message) else copy(localState = LocalState.Failed)
+
     private suspend fun runSend(local: Message) {
         val p = local.retry ?: return
         val a = api ?: return
@@ -636,7 +733,7 @@ class PingsetStore(val app: Application) : CallHost {
                 }
                 deliver(local.chatId, local.id, real)
             } catch (e: ApiException) {
-                patchLocal(local.chatId, local.id) { it.copy(localState = LocalState.Failed) }
+                patchLocal(local.chatId, local.id) { it.failed(e) }
                 if (e.isUnauthorized.not()) toast(e.message.orEmpty())
             } catch (e: Exception) {
                 patchLocal(local.chatId, local.id) { it.copy(localState = LocalState.Failed) }
@@ -1063,7 +1160,11 @@ fun PingsetStore.setForeground(foreground: Boolean) {
     val url = tokens.serverUrl()
     val t = tokens.load()
     if (foreground) {
-        if (url != null && t != null) ws.connect(url, t)
+        scope.launch { checkRights() }
+        if (url != null && t != null && mayChat) {
+            ws.connect(url, t)
+            ws.reconnectNow()
+        }
     } else if (!prefsStore.prefs.value.stayConnected && callManager.state.value.call == null) {
         ws.disconnect()
     }

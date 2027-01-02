@@ -340,7 +340,7 @@ fun ChatRoomScreen(chatId: String, jumpTo: String?, nav: NavState) {
                 }
             },
             onReact = { m, e -> store.react(m, e) },
-            onRetry = { m -> if (m.localState == LocalState.Failed) store.retrySend(m) },
+            onRetry = { m -> if (m.refusal != null) store.discardLocal(m) else if (m.localState == LocalState.Failed) store.retrySend(m) },
             onJumpToReply = { id -> scope.launch { jumpToMessage(id) } },
             onPress = { m, buttonId -> store.pressButton(m, buttonId) },
         )
@@ -736,13 +736,14 @@ private fun Bubble(m: Message, mine: Boolean, item: MsgItem, cb: MessageCallback
                 )
             }
         }
+        m.refusal?.let { Text(it, color = ping.danger, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
         // meta row
         Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (m.starred) Icon(Icons.Rounded.Star, "Starred", tint = ping.warning, modifier = Modifier.size(12.dp).padding(end = 2.dp))
             if (m.pinned) Icon(Icons.Rounded.PushPin, "Pinned", tint = ping.muted, modifier = Modifier.size(12.dp).padding(end = 2.dp))
             if (m.editedAt != null && !m.deletedForAll) Text("edited ", color = ping.muted, fontSize = 11.sp)
             Text(
-                if (m.localState == LocalState.Failed) "Not sent · tap to retry" else formatClock(m.createdAt),
+                if (m.refusal != null) "Not sent · tap to remove" else if (m.localState == LocalState.Failed) "Not sent · tap to retry" else formatClock(m.createdAt),
                 color = if (m.localState == LocalState.Failed) ping.danger else ping.muted, fontSize = 11.sp,
             )
             if (mine && !m.deletedForAll) {

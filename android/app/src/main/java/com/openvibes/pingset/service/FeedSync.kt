@@ -20,6 +20,7 @@ class FeedSync(ctx: Context, private val store: PingsetStore, private val notifi
     /** Number of events handed to the notifier. Throws ApiException when the server can't be read. */
     suspend fun run(): Int = lock.withLock {
         val api = store.api ?: return 0
+        if (!store.mayChat) return 0
         var cursor = prefs.getLong(KEY_CURSOR, 0L)
         if (cursor == 0L) {
             // First run after sign-in: start from now rather than replaying old news.
@@ -39,7 +40,7 @@ class FeedSync(ctx: Context, private val store: PingsetStore, private val notifi
 
     /** Sets the cursor right after sign-in so the first check only reports what comes after it. */
     suspend fun prime() = lock.withLock {
-        if (prefs.getLong(KEY_CURSOR, 0L) == 0L) store.api?.let { save(it.feed(null).seq) }
+        if (prefs.getLong(KEY_CURSOR, 0L) == 0L && store.mayChat) store.api?.let { save(it.feed(null).seq) }
     }
 
     fun reset() = prefs.edit().remove(KEY_CURSOR).apply()

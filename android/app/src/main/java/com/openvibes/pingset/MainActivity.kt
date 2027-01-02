@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.openvibes.pingset.data.Sso
 import com.openvibes.pingset.service.FeedWorker
 import com.openvibes.pingset.ui.PingsetRoot
 import com.openvibes.pingset.ui.StartupIntent
@@ -30,7 +31,9 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         val store = (application as PingsetApp).store
-        startup = readIntent(intent)
+        if (Sso.isAnswer(intent)) {
+            if (savedInstanceState == null) store.backFromBrowser(Sso.answer(this, intent))
+        } else startup = readIntent(intent)
         setContent {
             PingsetRoot(
                 store = store,
@@ -43,7 +46,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        startup = readIntent(intent)
+        if (Sso.isAnswer(intent)) (application as PingsetApp).store.backFromBrowser(Sso.answer(this, intent))
+        else startup = readIntent(intent)
     }
 
     override fun onResume() {

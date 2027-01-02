@@ -20,6 +20,11 @@ class FeedWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         val app = applicationContext as PingsetApp
         if (app.store.phase.value != Phase.SignedIn) return Result.success()
+        // Chats are switched off: only look whether they are back, which also starts everything again.
+        if (!app.store.mayChat) {
+            app.store.checkRights()
+            return Result.success()
+        }
         return try {
             val n = app.feedSync.run()
             if (inputData.getBoolean(KEY_MANUAL, false)) app.store.toast("Feed checked: $n new")

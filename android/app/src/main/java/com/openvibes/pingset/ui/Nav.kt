@@ -5,9 +5,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.openvibes.pingset.data.Feature
 import com.openvibes.pingset.data.MediaRef
+import com.openvibes.pingset.data.User
+import com.openvibes.pingset.data.may
 
 enum class Tab(val label: String) { Chats("Chats"), Calls("Calls"), Agents("Agents"), Contacts("Contacts"), Settings("Settings") }
+
+/** The tabs somebody has use for. Agents others share need no right of one's own, so the tab is there as soon as there is one. */
+fun tabsFor(me: User?, sharedAgents: Boolean): List<Tab> = Tab.entries.filter { it != Tab.Agents || sharedAgents || me.may(Feature.AGENTS) }
 
 sealed interface Route {
     /** Chat-related routes live in the detail pane on wide screens. */

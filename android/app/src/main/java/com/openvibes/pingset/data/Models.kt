@@ -32,6 +32,13 @@ data class AuthStatus(
     @SerialName("invite_required") val inviteRequired: Boolean = false,
 )
 
+/** `GET /auth/state`. Servers from before single sign-on don't have it. */
+@Serializable
+data class AuthState(val sso: SsoInfo? = null)
+
+@Serializable
+data class SsoInfo(val name: String = "")
+
 @Serializable
 data class User(
     val id: String = "",
@@ -48,8 +55,11 @@ data class User(
     val settings: JsonObject? = null,
     val kind: String = "person",
     val agent: AgentInfo? = null,
+    // Only on one's own account, and not from older servers: see Accounts.kt.
+    val admin: Boolean = false,
+    val features: List<String>? = null,
 ) {
-    val isAdmin: Boolean get() = role == "owner" || role == "admin"
+    val isAdmin: Boolean get() = if (features != null) admin else role == "owner" || role == "admin"
     val isAgent: Boolean get() = kind == "agent"
 }
 
@@ -143,6 +153,8 @@ data class Message(
     @Transient val localUri: String? = null,
     @Transient val progress: Float = 0f,
     @Transient val retry: PendingSend? = null,
+    /** Why the server won't take it, in its own words: sending it again wouldn't help. */
+    @Transient val refusal: String? = null,
 ) {
     val isLocal: Boolean get() = localState != LocalState.None
 }

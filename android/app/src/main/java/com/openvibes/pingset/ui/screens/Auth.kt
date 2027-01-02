@@ -2,11 +2,9 @@ package com.openvibes.pingset.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,10 +26,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,12 +45,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openvibes.pingset.R
 import com.openvibes.pingset.data.ApiException
-import com.openvibes.pingset.data.AuthStatus
+import com.openvibes.pingset.data.MIN_PASSWORD
 import com.openvibes.pingset.data.PingsetStore
 import com.openvibes.pingset.data.ServerInfo
+import com.openvibes.pingset.data.missingForSignIn
+import com.openvibes.pingset.data.needsInvite
+import com.openvibes.pingset.data.noAccessText
+import com.openvibes.pingset.data.normalizeServerUrl
+import com.openvibes.pingset.data.showsSso
 import com.openvibes.pingset.ui.PingField
 import com.openvibes.pingset.ui.PrimaryButton
+import com.openvibes.pingset.ui.SecondaryButton
 import com.openvibes.pingset.ui.ping
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -69,97 +76,64 @@ private fun Brand() {
 }
 
 @Composable
-fun ServerSetupScreen(store: PingsetStore, onConnected: (ServerInfo) -> Unit) {
-    var address by remember { mutableStateOf("") }
+fun AuthScreen(store: PingsetStore) {
+    var address by rememberSaveable { mutableStateOf(store.serverUrl.value.orEmpty()) }
+    var known by remember { mutableStateOf<ServerInfo?>(null) }
+    var making by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf(store.lastEmail()) }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var invite by rememberSaveable { mutableStateOf("") }
+    var hasInvite by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val signingIn by store.signingIn.collectAsState()
+    val error by store.signInError.collectAsState()
     val scope = rememberCoroutineScope()
+    val working = busy || signingIn
+    val asksInvite = making && (hasInvite || needsInvite(known))
 
-    fun connect() {
-        if (busy) return
+    fun say(text: String?) { store.signInError.value = text }
+
+    // Looks at the server once the typing stops. What is wrong with it is only said when somebody presses a button.
+    LaunchedEffect(address) {
+        if (known?.baseUrl == normalizeServerUrl(address)) return@LaunchedEffect
+        known = null
+        if (address.isBlank()) return@LaunchedEffect
+        delay(600)
+        known = try { store.checkServer(address) } catch (_: ApiException) { null }
+        // The very first account on a fresh server is created here, so open that side.
+        if (known?.status?.hasUsers == false) making = true
+    }
+
+    /** Runs [block] with a server that answered as Pingset. */
+    fun withServer(block: suspend (ServerInfo) -> Unit) {
+        if (working) return
+        say(null)
         busy = true
-        error = null
         scope.launch {
             try {
-                onConnected(store.checkServer(address))
+                val server = known?.takeIf { it.baseUrl == normalizeServerUrl(address) } ?: store.checkServer(address).also { known = it }
+                block(server)
             } catch (e: ApiException) {
-                error = e.message
+                say(e.message)
             } finally {
                 busy = false
             }
         }
     }
 
-    Box(Modifier.fillMaxSize().background(ping.bg).safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Brand()
-            Spacer(Modifier.height(10.dp))
-            Text("Connect to your server", color = ping.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Type the address of the Pingset server you run, for example 100.64.0.1:8850 or https://chat.example.com.",
-                color = ping.muted, fontSize = 13.sp,
-            )
-            PingField(
-                address, { address = it; error = null }, "Server address", placeholder = "100.64.0.1:8850",
-                keyboard = KeyboardType.Uri, imeAction = ImeAction.Go, onDone = ::connect,
-            )
-            if (error != null) Text(error!!, color = ping.danger, fontSize = 13.sp)
-            PrimaryButton("Continue", Modifier.fillMaxWidth(), enabled = address.isNotBlank(), loading = busy, onClick = ::connect)
-            Text(
-                "Plain http:// works too — handy over Tailscale.",
-                color = ping.muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-@Composable
-fun AuthScreen(store: PingsetStore, server: String, info: ServerInfo?, onChangeServer: () -> Unit) {
-    var status by remember(server) { mutableStateOf<AuthStatus?>(info?.status) }
-    var serverError by remember(server) { mutableStateOf<String?>(null) }
-    var register by remember { mutableStateOf(false) }
-    var email by remember { mutableStateOf(store.lastEmail()) }
-    var password by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var invite by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(server) {
-        if (status == null) {
-            try {
-                status = store.checkServer(server).status
-            } catch (e: ApiException) {
-                serverError = e.message
-            }
-        }
-    }
-    LaunchedEffect(status) {
-        // The very first account on a fresh server is created here, so open that tab.
-        if (status?.hasUsers == false) register = true
+    fun single() = withServer { server ->
+        if (!showsSso(server)) say("This server has no single sign-on.")
+        else if (!store.single(server.baseUrl)) say("This phone has no browser to sign in with.")
     }
 
     fun submit() {
-        if (busy) return
-        error = null
-        if (!email.contains('@')) { error = "Enter a valid email address."; return }
-        if (password.length < 8 && register) { error = "Use a password of at least 8 characters."; return }
-        if (register && name.isBlank()) { error = "What should people call you?"; return }
-        busy = true
-        scope.launch {
-            try {
-                if (register) store.register(server, email, password, name, invite.takeIf { status?.inviteRequired == true })
-                else store.signIn(server, email, password)
-            } catch (e: ApiException) {
-                error = e.message
-            } finally {
-                busy = false
-            }
+        missingForSignIn(making, name, email, password)?.let { return say(it) }
+        withServer { server ->
+            store.rememberServer(server.baseUrl)
+            if (making) store.register(server.baseUrl, email, password, name, invite.takeIf { hasInvite || needsInvite(server) })
+            else store.signIn(server.baseUrl, email, password)
         }
     }
 
@@ -170,47 +144,70 @@ fun AuthScreen(store: PingsetStore, server: String, info: ServerInfo?, onChangeS
         ) {
             Brand()
             Spacer(Modifier.height(6.dp))
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(ping.surface).padding(3.dp),
-            ) {
-                listOf(false to "Sign in", true to "Create account").forEach { (isReg, label) ->
-                    Box(
-                        Modifier.weight(1f).clip(RoundedCornerShape(7.dp))
-                            .background(if (register == isReg) ping.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable { register = isReg; error = null }.padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(label, color = if (register == isReg) ping.accent else ping.muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    }
-                }
+            PingField(address, { address = it; say(null) }, "Server address", placeholder = "100.64.0.1:8850", keyboard = KeyboardType.Uri)
+            if (showsSso(known)) {
+                SecondaryButton(if (signingIn) "Signing in…" else "Continue with single sign-on", Modifier.fillMaxWidth(), enabled = !working, onClick = ::single)
+                Text("or with your email", color = ping.muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
-            if (register) {
-                if (status?.hasUsers == false) {
+            Segmented(listOf("Sign in", "Create account"), if (making) 1 else 0, { making = it == 1; say(null) })
+            if (making) {
+                if (known?.status?.hasUsers == false) {
                     Text("This server has no accounts yet. The first account becomes the owner.", color = ping.muted, fontSize = 13.sp)
-                } else if (status != null && !status!!.registrationOpen && !status!!.inviteRequired) {
-                    Text("Registration looks closed on this server. If it fails, ask the owner for an invite.", color = ping.warning, fontSize = 13.sp)
+                } else if (needsInvite(known)) {
+                    Text("This server is closed to new accounts. With an invite code you still get in.", color = ping.muted, fontSize = 13.sp)
                 }
                 PingField(name, { name = it }, "Display name")
             }
             PingField(email, { email = it }, "Email", keyboard = KeyboardType.Email)
             PingField(
-                password, { password = it }, "Password", password = !showPassword,
-                imeAction = if (register && status?.inviteRequired == true) ImeAction.Next else ImeAction.Go, onDone = ::submit,
+                password, { password = it }, if (making) "Password, at least $MIN_PASSWORD characters" else "Password", password = !showPassword,
+                imeAction = if (asksInvite) ImeAction.Next else ImeAction.Go, onDone = ::submit,
                 trailing = {
                     IconButton(onClick = { showPassword = !showPassword }) {
-                        Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Show password", tint = ping.muted)
+                        Icon(
+                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            if (showPassword) "Hide password" else "Show password", tint = ping.muted,
+                        )
                     }
                 },
             )
-            if (register && status?.inviteRequired == true) {
-                PingField(invite, { invite = it }, "Invite code", imeAction = ImeAction.Go, onDone = ::submit)
+            if (asksInvite) PingField(invite, { invite = it }, "Invite code", imeAction = ImeAction.Go, onDone = ::submit)
+            error?.let { Text(it, color = ping.danger, fontSize = 13.sp) }
+            PrimaryButton(if (making) "Create account" else "Sign in", Modifier.fillMaxWidth(), enabled = address.isNotBlank() && !signingIn, loading = busy, onClick = ::submit)
+            if (making && !asksInvite) TextButton(onClick = { hasInvite = true }, Modifier.align(Alignment.CenterHorizontally)) {
+                Text("I have an invite code", color = ping.muted, fontSize = 13.sp)
             }
-            (error ?: serverError)?.let { Text(it, color = ping.danger, fontSize = 13.sp) }
-            PrimaryButton(if (register) "Create account" else "Sign in", Modifier.fillMaxWidth(), enabled = email.isNotBlank() && password.isNotEmpty(), loading = busy, onClick = ::submit)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(server, color = ping.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                TextButton(onClick = onChangeServer) { Text("Change server", color = ping.accent, fontSize = 13.sp) }
+            Text(
+                "Plain http:// works too — handy over Tailscale.",
+                color = ping.muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** Signed in, but there is nothing to use: an admin hasn't let them in yet, or switched chats off. */
+@Composable
+fun NoAccessScreen(store: PingsetStore) {
+    val me by store.me.collectAsState()
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val user = me ?: return
+    val (title, text) = noAccessText(user)
+    Box(Modifier.fillMaxSize().background(ping.bg).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Brand()
+            Spacer(Modifier.height(6.dp))
+            Text(title, color = ping.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(text, color = ping.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            PrimaryButton("Look again", Modifier.fillMaxWidth(), loading = busy) {
+                busy = true
+                scope.launch { store.lookAgain(); busy = false }
             }
+            SecondaryButton("Sign out", Modifier.fillMaxWidth(), enabled = !busy) { busy = true; scope.launch { store.signOut(false) } }
+            Text("Signed in as ${user.email}", color = ping.muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }

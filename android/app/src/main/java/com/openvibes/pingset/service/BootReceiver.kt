@@ -10,7 +10,7 @@ import com.openvibes.pingset.data.Phase
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val store = (context.applicationContext as PingsetApp).store
-        if (store.phase.value == Phase.SignedIn && store.prefsStore.prefs.value.stayConnected) {
+        if (store.phase.value == Phase.SignedIn && store.mayChat && store.prefsStore.prefs.value.stayConnected) {
             ConnectionService.sync(context, true)
         }
     }

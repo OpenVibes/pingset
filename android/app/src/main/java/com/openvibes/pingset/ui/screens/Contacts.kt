@@ -20,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.openvibes.pingset.data.Feature
+import com.openvibes.pingset.data.may
 import com.openvibes.pingset.ui.EmptyState
 import com.openvibes.pingset.ui.LoadingBox
 import com.openvibes.pingset.ui.LocalStore
@@ -55,7 +57,7 @@ fun ContactsScreen(nav: NavState) {
         ) {
             when {
                 loading && users.isEmpty() -> LoadingBox()
-                people.isEmpty() && blocked.isEmpty() -> EmptyState(Icons.Rounded.Contacts, if (query.isBlank()) "Just you here" else "No matches", if (query.isBlank()) "People who sign up on this server appear here." else "Nobody matches “${query.trim()}”.")
+                people.isEmpty() && blocked.isEmpty() -> EmptyState(Icons.Rounded.Contacts, if (query.isBlank()) "Just you here" else "No matches", if (query.isBlank()) (if (me.may(Feature.PEOPLE)) "People who sign up on this server appear here." else "People who write to you appear here.") else "Nobody matches “${query.trim()}”.")
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(people, key = { it.id }) { u ->
                         UserRow(u, onClick = { scope.launch { store.openDirect(u.id)?.let { nav.openChat(it.id) } } })
