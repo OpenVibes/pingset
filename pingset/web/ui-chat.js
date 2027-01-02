@@ -301,7 +301,7 @@ function renderSidebar(ctx) {
           <h2>Chats</h2>
           <div class="sidebar-actions">
             <button class="icon-btn" id="btn-new-chat" title="New Direct Chat">${icon('plus', 17)}</button>
-            <button class="icon-btn" id="btn-new-group" title="New Group">${icon('users', 16)}</button>
+            ${ctx.may('groups') ? `<button class="icon-btn" id="btn-new-group" title="New Group">${icon('users', 16)}</button>` : ''}
           </div>
         </div>
         <div class="sidebar-search-wrap">
@@ -352,7 +352,13 @@ function renderSidebar(ctx) {
                 })
                 .join('')
             : `<div class="empty-inline">
-                ${localState.filter === 'archived' ? 'No archived chats' : 'No conversations yet. Click + to start one.'}
+                ${
+                  localState.filter === 'archived'
+                    ? 'No archived chats'
+                    : ctx.may('people')
+                    ? 'No conversations yet. Click + to start one.'
+                    : 'No conversations yet. They start when somebody here writes to you.'
+                }
               </div>`
         }
       </div>
@@ -513,7 +519,7 @@ function renderInfoDrawer(chat, ctx) {
             </div>
 
             ${
-              admin && addableUsers.length
+              admin && ctx.may('groups') && addableUsers.length
                 ? `
               <div class="add-member-row">
                 <select class="input" id="grp-add-member-select">
@@ -556,10 +562,10 @@ function renderConversationPane(ctx) {
         <div class="empty-state">
           <img src="/app/icon.svg" alt="Pingset" class="empty-brand-icon">
           <div class="empty-title">Pingset</div>
-          <div class="empty-sub">Your private line, hosted at home. Select a conversation or start a new one.</div>
+          <div class="empty-sub">Your private line, hosted at home.${ctx.may('people') ? ' Select a conversation or start a new one.' : ''}</div>
           <div class="empty-actions">
-            <button class="btn btn-primary" id="empty-new-chat">${icon('plus', 15)} New Chat</button>
-            <button class="btn" id="empty-new-group">${icon('users', 15)} New Group</button>
+            ${ctx.may('people') ? `<button class="btn btn-primary" id="empty-new-chat">${icon('plus', 15)} New Chat</button>` : ''}
+            ${ctx.may('groups') ? `<button class="btn" id="empty-new-group">${icon('users', 15)} New Group</button>` : ''}
           </div>
         </div>
       </section>
@@ -702,7 +708,7 @@ function renderConversationPane(ctx) {
         </div>
         <div class="chat-header-actions">
           <button class="icon-btn" id="btn-chat-search" title="Search in chat">${icon('search', 16)}</button>
-          <button class="icon-btn" id="btn-chat-summarize" title="AI Summarize">${icon('sparkle', 16)}</button>
+          ${ctx.may('summaries') ? `<button class="icon-btn" id="btn-chat-summarize" title="AI Summarize">${icon('sparkle', 16)}</button>` : ''}
           ${
             peerIsAgent
               ? `<button class="icon-btn" id="btn-agent-profile" title="Agent profile">${icon('bot', 16)}</button>`
@@ -995,6 +1001,8 @@ function bindChatEvents(container, ctx) {
   const openNC = (mode) =>
     openNewChatModal({
       mode,
+      groups: ctx.may('groups'),
+      everybody: ctx.may('people'),
       currentUserId: myId,
       onCreated: (newChat) => {
         ctx.upsertChat(newChat);

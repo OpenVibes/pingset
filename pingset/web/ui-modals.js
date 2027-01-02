@@ -187,7 +187,7 @@ export function openForwardModal(message, chats, onSelectChat) {
 }
 
 // --- New Direct Chat & New Group Modal ---
-export function openNewChatModal({ mode = 'direct', currentUserId, onCreated }) {
+export function openNewChatModal({ mode = 'direct', groups = true, everybody = true, currentUserId, onCreated }) {
   let activeMode = mode;
   let allUsers = [];
   const selectedIds = new Set();
@@ -197,7 +197,7 @@ export function openNewChatModal({ mode = 'direct', currentUserId, onCreated }) 
       <div class="modal-header">
         <div class="modal-tabs">
           <button class="tab-pill ${activeMode === 'direct' ? 'active' : ''}" data-mode="direct">New Chat</button>
-          <button class="tab-pill ${activeMode === 'group' ? 'active' : ''}" data-mode="group">New Group</button>
+          ${groups ? `<button class="tab-pill ${activeMode === 'group' ? 'active' : ''}" data-mode="group">New Group</button>` : ''}
         </div>
         <button class="icon-btn" data-modal-close title="Close">${icon('close', 18)}</button>
       </div>
@@ -232,7 +232,7 @@ export function openNewChatModal({ mode = 'direct', currentUserId, onCreated }) 
                     (u.email || '').toLowerCase().includes(term))
               );
               if (!rows.length) {
-                list.innerHTML = '<div class="empty-inline">No people found</div>';
+                list.innerHTML = `<div class="empty-inline">${everybody || term ? 'No people found' : 'Nobody yet. You can write to somebody here once they wrote to you.'}</div>`;
                 return;
               }
               list.innerHTML = rows
@@ -431,7 +431,7 @@ export function openCommandPalette({ chats = [], onJumpChat, onJumpView }) {
             { group: 'Quick Jump', title: 'Calls History', sub: 'Voice & video calls', icon: 'phone', run: () => onJumpView('calls') },
             { group: 'Quick Jump', title: 'Contacts', sub: 'People on this server', icon: 'users', run: () => onJumpView('contacts') },
             { group: 'Quick Jump', title: 'Storage & Data', sub: 'Media breakdown & cleanup', icon: 'database', run: () => onJumpView('storage') },
-            { group: 'Quick Jump', title: 'Settings', sub: 'Profile, stickers, admin, MCP', icon: 'settings', run: () => onJumpView('settings') },
+            { group: 'Quick Jump', title: 'Settings', sub: 'Profile, privacy, stickers', icon: 'settings', run: () => onJumpView('settings') },
           ].filter((x) => !term || x.title.toLowerCase().includes(term) || x.sub.toLowerCase().includes(term));
 
           const localChats = (chats || [])

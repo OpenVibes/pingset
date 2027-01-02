@@ -90,8 +90,9 @@ def main() -> None:
         r.raise_for_status()
         tokens[email] = r.json()["token"]
         ids[email] = r.json()["user"]["id"]
-        if i == 0:  # owner opens registration for the others
-            client(tokens[email]).patch("/admin/settings", json={"open_registration": True}).raise_for_status()
+        if i == 0:  # the others may use everything
+            everything = ["chat", "people", "groups", "agents", "summaries"]
+            client(tokens[email]).put("/signup", json={"features": everything}).raise_for_status()
         if about:
             client(tokens[email]).patch("/auth/me", json={"about": about})
     maya, leo, sara, tom, ivy = (client(tokens[p[0]]) for p in PEOPLE)

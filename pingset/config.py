@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .sso import SsoSettings
+
 
 def _parse_bool(value: str | None, default: bool = False) -> bool:
     if value is None:
@@ -64,7 +66,8 @@ class Settings:
     data_dir: Path
     bind: str = "0.0.0.0"
     port: int = 8850
-    open_registration: bool = False
+    registration: str = "open"                      # closed: nobody new without an invitation, not even by single sign-on
+    open_registration: bool = True                  # until an admin sets it in the app
     max_upload_mb: int = 100
     ollama_url: str = ""
     ollama_model: str = "qwen2.5:7b"
@@ -74,6 +77,7 @@ class Settings:
     notify_url: str = ""
     notify_key: str = ""
     run_background: bool = True
+    sso: SsoSettings = field(default_factory=SsoSettings)
 
     @property
     def db_path(self) -> Path:
@@ -126,7 +130,8 @@ def load_settings(data_dir_override: str | Path | None = None) -> Settings:
         data_dir=data_dir,
         bind=os.environ.get("PINGSET_BIND", "0.0.0.0").strip() or "0.0.0.0",
         port=port,
-        open_registration=_parse_bool(os.environ.get("PINGSET_OPEN_REGISTRATION"), False),
+        registration=os.environ.get("PINGSET_REGISTRATION", "open").strip().lower(),
+        open_registration=_parse_bool(os.environ.get("PINGSET_OPEN_REGISTRATION", "").strip() or None, True),
         max_upload_mb=max_upload_mb,
         ollama_url=os.environ.get("PINGSET_OLLAMA_URL", "").strip().rstrip("/"),
         ollama_model=os.environ.get("PINGSET_OLLAMA_MODEL", "qwen2.5:7b").strip() or "qwen2.5:7b",
@@ -135,4 +140,5 @@ def load_settings(data_dir_override: str | Path | None = None) -> Settings:
         tz=os.environ.get("PINGSET_TZ", "UTC").strip() or "UTC",
         notify_url=os.environ.get("NOTIFY_URL", "").strip().rstrip("/"),
         notify_key=os.environ.get("NOTIFY_KEY", "").strip(),
+        sso=SsoSettings.from_env("PINGSET", "pingset"),
     )

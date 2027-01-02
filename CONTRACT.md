@@ -10,22 +10,33 @@
 ## 1. Authentication & Headers
 
 - Bearer token in `Authorization: Bearer <token>` OR cookie `pingset_session=<token>`.
-- WebSocket auth: `/api/v1/ws?token=<pss_token>`.
-- Public endpoints (no auth): `GET /`, `GET /app/*`, `GET /api/v1/health`, `GET /api/v1/auth/status`, `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/media/{media_id}` (requires valid HMAC `exp` + `sig`).
+- The cookie alone may read. To write with it, a page also sends `X-Pingset: 1`. Requests with a Bearer token don't need that.
+- WebSocket auth: `/api/v1/ws?token=<pss_token>`, or the cookie for a page from the same host. The server closes it with 4401 (signed out) or 4403 (rights changed): ask `GET /auth/me`, then connect again.
+- Public endpoints (no auth): `GET /`, `GET /app/*`, `GET /api/v1/health`, `GET /api/v1/auth/status`, `GET /api/v1/auth/state`, `/api/v1/auth/sso/*`, `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/media/{media_id}` (requires valid HMAC `exp` + `sig`).
 
 ### Health & Auth Status
 - `GET /api/v1/health` → `{ "status": "ok", "app": "pingset", "version": "0.1.1", "users": int, "registration_open": bool }`
 - `GET /api/v1/auth/status` → `{ "has_users": bool, "registration_open": bool, "invite_required": bool }`
 
-### Accounts (Email + Password only, scrypt)
-- `POST /api/v1/auth/register` `{ email, password, display_name, invite_code? }` → `{ token, user }`
-  - First registered user becomes `role: "owner"`. Subsequent registrations allowed if `PINGSET_OPEN_REGISTRATION=true` OR a valid `invite_code` is provided.
-- `POST /api/v1/auth/login` `{ email, password }` → `{ token, user }`
+### Accounts (Email + Password, scrypt)
+- `POST /api/v1/auth/register` `{ email, password, display_name, invite_code?, device? }` → `{ token, user }`
+  - First registered user becomes `role: "owner"`. Later ones are `member`. While `registration_open` is false they need a valid `invite_code`.
+- `POST /api/v1/auth/login` `{ email, password, device? }` → `{ token, user }`
 - `POST /api/v1/auth/logout` → `{ ok: true }`
 - `POST /api/v1/auth/logout-all` → `{ ok: true }` (revokes all sessions & API keys)
 - `GET /api/v1/auth/me` → `{ user }`
 - `PATCH /api/v1/auth/me` `{ display_name?, about?, status?, avatar_media_id?, settings? }` → `{ user }`
-- `POST /api/v1/auth/password` `{ current_password, new_password }` → `{ ok: true, token }` (rotates media signing salt, invalidates old signed URLs & other sessions)
+- `POST /api/v1/auth/password` `{ current_password, new_password }` → `{ ok: true, token }` (rotates media signing salt, invalidates old signed URLs & other sessions; no `current_password` when `has_password` is false)
+- Password, `logout-all`, single sign-on, `/keys`, and making, re-keying or turning off agents need a signed-in session. A `psk_` key gets 403 there.
+
+### Rights and people (kit 1, the same in every app of the family; additive, 0.4.0)
+- `GET /api/v1/auth/state` says whether anybody has an account yet, whether sign-up is open, and `sso` (null without a provider).
+- The person's own `user` also carries `name`, `admin`, `features` (ids), `sso` and `has_password`. `status` stays the line they show others; only for somebody an admin still has to let in it is `waiting`.
+- `features`: `chat`, `people`, `groups`, `agents`, `summaries`. New accounts start with `chat`. What is switched off answers 403 for sessions, keys, agents and MCP tools alike.
+- Without `people`: `GET /contacts` lists only who wrote, called or answered a call in a direct chat, plus agents they may use. `POST /chats/direct`, and writing or calling in a direct chat, answer 403 for anybody else. `email` is `""` on group members they can't find.
+- **Single sign-on:** `GET /auth/sso/start` (browser) or `?app=<applicationId>&challenge=<S256>&state=…&device=…` (phone). `GET /auth/sso/callback` comes back from the provider; `POST /auth/sso/connect` joins an account that has the same email, with that account's password; `POST /auth/sso/finish {code, verifier, device}` gives the phone its `{token, user}`; `DELETE /auth/sso` disconnects.
+- **Admins only:** `GET /users` with `X-Pingset: 1`, `PATCH` and `DELETE /users/{id}`, `POST /users/{id}/sign-out`, `POST /users/{id}/password` (a new password, shown once), `PUT /signup`.
+- On the server: `pingset admin list|give|promote|demote|block|unblock|password|email|allow|sso`.
 
 ### API Keys & Agent Audit (Settings → AI Access)
 - `GET /api/v1/keys` → `{ keys: [{ id, name, prefix, scope, created_at, last_used_at }] }`
@@ -45,11 +56,11 @@
 
 ## 2. Users & Contacts
 
-- `GET /api/v1/users` (query `q?`) → `{ users: [{ id, email, display_name, about, avatar_url, status, online, last_seen, is_blocked }] }`
+- `GET /api/v1/contacts` (query `q?`), and for older apps `GET /api/v1/users` without `X-Pingset` → `{ users: [{ id, email, display_name, about, avatar_url, status, online, last_seen, is_blocked }] }`
 - `POST /api/v1/contacts/{user_id}/block` → `{ ok: true }`
 - `DELETE /api/v1/contacts/{user_id}/block` → `{ ok: true }`
 - `GET /api/v1/contacts/blocked` → `{ users: [...] }`
-- Optional on every user object: `kind: "person"|"agent"`; for agents also `agent: { owner_id, state, line, chat_id, updated_at }` (the owner and the bot itself also get `allow_user_ids` and `disabled`). Agents have `email: ""`. `GET /users` lists an agent only to its owner and the people it allows.
+- Optional on every user object: `kind: "person"|"agent"`; for agents also `agent: { owner_id, state, line, chat_id, updated_at }` (the owner and the bot itself also get `allow_user_ids` and `disabled`). Agents have `email: ""`. The list has an agent only to its owner and the people it allows.
 
 ---
 

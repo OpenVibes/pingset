@@ -291,9 +291,12 @@ def list_sticker_packs(
     secret_key: bytes,
     viewer_media_salt: str,
     viewer_id: str | None = None,
+    everybody: bool = True,
 ) -> list[dict[str, Any]]:
+    """The built-in packs and people's own; without `everybody` only the viewer's own."""
     packs = db.fetchall(
-        "SELECT * FROM sticker_packs ORDER BY built_in DESC, created_at ASC"
+        "SELECT * FROM sticker_packs WHERE built_in = 1 OR ? OR owner_id = ? ORDER BY built_in DESC, created_at ASC",
+        (int(everybody), viewer_id),
     )
     stickers = db.fetchall("SELECT * FROM stickers ORDER BY created_at ASC, id ASC")
     by_pack: dict[str, list[dict[str, Any]]] = {}

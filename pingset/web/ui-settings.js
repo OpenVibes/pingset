@@ -10,10 +10,10 @@ import {
   icon,
   mediaUrl,
   renderAvatar,
-  setToken,
   showToast,
 } from './api.js';
 import { openImageLightbox, openPdfModal } from './ui-modals.js';
+import { acc } from './signin.js';
 
 const settingsState = {
   tab: 'profile',
@@ -22,7 +22,7 @@ const settingsState = {
   keys: [],
   newKeySecret: null,
   activity: [],
-  adminUsers: [],
+  shared: null, // what accounts.js drew on the open tab; kept while the page around it is drawn again
   adminInvites: [],
   openRegistration: false,
   agents: [],
@@ -43,8 +43,24 @@ const STORAGE_CATEGORIES = [
   { key: 'sticker', label: 'Stickers', color: '#EC4899' },
 ];
 
+const LOADED_TABS = ['privacy', 'storage', 'stickers', 'admin', 'agents', 'ai'];
+
 export function setSettingsTab(tab) {
   settingsState.tab = tab;
+  settingsState.shared = null;
+}
+
+/** Puts a part of accounts.js into `slot`, and fills it only when the tab was just opened. */
+function mountShared(slot, fill) {
+  if (!slot) return;
+  if (!settingsState.shared) {
+    const box = document.createElement('div');
+    settingsState.shared = box;
+    fill(box).catch((err) => {
+      box.textContent = err.message;
+    });
+  }
+  slot.append(settingsState.shared);
 }
 
 async function loadTabData(tab, ctx) {
@@ -58,12 +74,7 @@ async function loadTabData(tab, ctx) {
     } else if (tab === 'stickers') {
       await ctx.loadStickerPacks();
     } else if (tab === 'admin') {
-      const [uRes, iRes, hRes] = await Promise.all([
-        api.adminListUsers(),
-        api.adminListInvites(),
-        api.health(),
-      ]);
-      settingsState.adminUsers = uRes.users || [];
+      const [iRes, hRes] = await Promise.all([api.adminListInvites(), api.health()]);
       settingsState.adminInvites = iRes.invites || [];
       settingsState.openRegistration = Boolean(hRes.registration_open);
     } else if (tab === 'agents') {
@@ -125,21 +136,34 @@ function renderProfileTab(ctx) {
       </div>
     </div>
 
+    <div class="settings-section" id="sso-section">
+      <h2>Single Sign-On</h2>
+      <div id="sso-slot"></div>
+    </div>
+
     <div class="settings-section">
-      <h2>Change Password</h2>
-      <p class="muted-text">Changing your password rotates your media signing salt and signs out other sessions.</p>
+      <h2>${u.has_password ? 'Change Password' : 'Set a Password'}</h2>
+      <p class="muted-text">${
+        u.has_password
+          ? 'Your other devices are signed out, and links to files you copied stop working.'
+          : 'You have none yet: you sign in with single sign-on. Set one to sign in with your email too.'
+      }</p>
       <div class="form-grid">
-        <label class="field">
+        ${
+          u.has_password
+            ? `<label class="field">
           <span>Current Password</span>
           <input type="password" class="input" id="pw-current" autocomplete="current-password">
-        </label>
+        </label>`
+            : ''
+        }
         <label class="field">
-          <span>New Password</span>
-          <input type="password" class="input" id="pw-new" autocomplete="new-password" minlength="8">
+          <span>New Password (at least 10 characters)</span>
+          <input type="password" class="input" id="pw-new" autocomplete="new-password" minlength="10">
         </label>
       </div>
       <div class="row-actions">
-        <button type="button" class="btn" id="btn-change-pw">Update Password</button>
+        <button type="button" class="btn" id="btn-change-pw">${u.has_password ? 'Update Password' : 'Set a Password'}</button>
       </div>
     </div>
 
@@ -449,7 +473,6 @@ function renderStickersTab(ctx) {
 
 function renderAdminTab() {
   const invites = settingsState.adminInvites || [];
-  const users = settingsState.adminUsers || [];
   return `
     <div class="settings-section">
       <h2>Registration Policy</h2>
@@ -501,28 +524,6 @@ function renderAdminTab() {
                 .join('')
             : '<div class="empty-inline">No active invite codes.</div>'
         }
-      </div>
-    </div>
-
-    <div class="settings-section">
-      <h2>User Directory (${users.length})</h2>
-      <div class="stack-list">
-        ${users
-          .map(
-            (u) => `
-          <div class="list-card">
-            <div class="list-card-left">
-              ${renderAvatar(u.display_name || u.email, u.avatar_url, { size: 34, online: Boolean(u.online) })}
-              <div>
-                <div class="list-card-title">${escapeHtml(u.display_name || u.email)} <span class="badge">${escapeHtml(u.role || 'member')}</span></div>
-                <div class="list-card-sub">${escapeHtml(u.email || '')}</div>
-              </div>
-            </div>
-            <span class="muted-text">${u.online ? 'Online' : u.last_seen ? formatShortDate(u.last_seen) : 'Offline'}</span>
-          </div>
-        `
-          )
-          .join('')}
       </div>
     </div>
   `;
@@ -803,8 +804,7 @@ function renderAiTab() {
 
 export async function renderSettingsView(container, ctx, { initialTab = null } = {}) {
   if (initialTab) settingsState.tab = initialTab;
-  const isAdmin = ['owner', 'admin'].includes(ctx.state.user?.role || '');
-  if (settingsState.tab === 'admin' && !isAdmin) settingsState.tab = 'profile';
+  const isAdmin = Boolean(ctx.state.user?.admin);
 
   const tabs = [
     { id: 'profile', label: 'Profile & Account' },
@@ -812,10 +812,10 @@ export async function renderSettingsView(container, ctx, { initialTab = null } =
     { id: 'appearance', label: 'Notifications & Appearance' },
     { id: 'storage', label: 'Storage & Data' },
     { id: 'stickers', label: 'Stickers' },
-    ...(isAdmin ? [{ id: 'admin', label: 'Admin' }] : []),
-    { id: 'agents', label: 'Agents' },
-    { id: 'ai', label: 'AI Access & MCP' },
+    ...(isAdmin ? [{ id: 'people', label: 'People' }, { id: 'admin', label: 'Admin' }] : []),
+    ...(ctx.may('agents') ? [{ id: 'agents', label: 'Agents' }, { id: 'ai', label: 'AI Access & MCP' }] : []),
   ];
+  if (!tabs.some((t) => t.id === settingsState.tab)) setSettingsTab('profile');
 
   const draw = () => {
     let panel = '';
@@ -824,6 +824,7 @@ export async function renderSettingsView(container, ctx, { initialTab = null } =
     else if (settingsState.tab === 'appearance') panel = renderAppearanceTab(ctx);
     else if (settingsState.tab === 'storage') panel = renderStorageTab();
     else if (settingsState.tab === 'stickers') panel = renderStickersTab(ctx);
+    else if (settingsState.tab === 'people') panel = '<div class="settings-section"><h2>People</h2><div id="people-slot"></div></div>';
     else if (settingsState.tab === 'admin') panel = renderAdminTab();
     else if (settingsState.tab === 'agents') panel = renderAgentsTab(ctx);
     else if (settingsState.tab === 'ai') panel = renderAiTab();
@@ -844,11 +845,12 @@ export async function renderSettingsView(container, ctx, { initialTab = null } =
         </div>
       </div>
     `;
+    if (ctx.state.view === 'settings') ctx.setHash(`#/settings/${settingsState.tab}`);
     bindSettingsEvents(container, ctx, draw);
   };
 
   draw();
-  if (['privacy', 'storage', 'stickers', 'admin', 'agents', 'ai'].includes(settingsState.tab)) {
+  if (LOADED_TABS.includes(settingsState.tab)) {
     await loadTabData(settingsState.tab, ctx);
     if (ctx.state.view === 'settings' || ctx.state.view === 'storage') {
       draw();
@@ -859,17 +861,35 @@ export async function renderSettingsView(container, ctx, { initialTab = null } =
 function bindSettingsEvents(container, ctx, draw) {
   container.querySelectorAll('[data-stab]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      settingsState.tab = btn.dataset.stab;
+      setSettingsTab(btn.dataset.stab);
       settingsState.newKeySecret = null;
       settingsState.newAgentKey = null;
       settingsState.editingAgentId = null;
       draw();
-      if (['privacy', 'storage', 'stickers', 'admin', 'agents', 'ai'].includes(settingsState.tab)) {
+      if (LOADED_TABS.includes(settingsState.tab)) {
         await loadTabData(settingsState.tab, ctx);
         draw();
       }
     });
   });
+
+  // The parts every app of the family shares
+  mountShared(container.querySelector('#people-slot'), (box) => acc.people(box, ctx.state.user));
+  const showSso = () =>      // nothing in it when this server has no single sign-on
+    container.querySelector('#sso-section')?.classList.toggle('hidden', !settingsState.shared?.hasChildNodes());
+  mountShared(container.querySelector('#sso-slot'), (box) =>
+    acc
+      .signOn(box, ctx.state.user, {
+        back: '/app/#/settings/profile',
+        changed: async () => {
+          ctx.state.user = (await api.me()).user;
+          settingsState.shared = null;
+          draw();
+        },
+      })
+      .then(showSso)
+  );
+  showSso();
 
   // Profile tab
   const avatarInput = container.querySelector('#avatar-file-input');
@@ -905,14 +925,14 @@ function bindSettingsEvents(container, ctx, draw) {
   container.querySelector('#btn-change-pw')?.addEventListener('click', async () => {
     const cur = container.querySelector('#pw-current')?.value || '';
     const next = container.querySelector('#pw-new')?.value || '';
-    if (next.length < 8) {
-      showToast('New password must be at least 8 characters', 'warning');
+    if (next.length < 10) {
+      showToast('New password must be at least 10 characters', 'warning');
       return;
     }
     try {
-      const res = await api.changePassword(cur, next);
-      if (res.token) setToken(res.token);
-      showToast('Password updated and other sessions revoked', 'success');
+      await api.changePassword(cur, next);
+      ctx.state.user = (await api.me()).user;
+      showToast('Saved. Your other devices were signed out.', 'success');
       draw();
     } catch (err) {
       showToast(err.message, 'error');

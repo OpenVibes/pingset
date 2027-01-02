@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import mimetypes
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -28,7 +30,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.routing import Route
 
-from pingset import __version__, timewords
+from pingset import __version__, access, people_routes, timewords
+from pingset.accounts_here import HEADER, Accounts, Front, PingsetPeople, Reach, errors
 from pingset.agents import AgentStore, card_fallback, mentions
 from pingset.auth import (
     API_KEY_PREFIX,
@@ -36,15 +39,12 @@ from pingset.auth import (
     SESSION_PREFIX,
     generate_api_key,
     generate_invite_code,
-    generate_media_salt,
     generate_session_token,
-    hash_password,
     hash_token,
     is_expired_iso,
     session_expiry_iso,
     sign_media_url,
     verify_media_signature,
-    verify_password,
 )
 from pingset.changes import BadCursor, Changes
 from pingset.config import Settings, load_settings
@@ -52,6 +52,7 @@ from pingset.db import Actor, Database, iso_within, new_id, ts_to_utc_iso, utc_n
 from pingset.bot_api import register_agent_routes
 from pingset.bot_hub import EditCoalescer, RateLimiter, UpdateQueue
 from pingset.feed import FeedStore
+from pingset.gate import Gate
 from pingset.mcp_server import build_mcp_server
 from pingset.feed_api import register_feed_routes
 from pingset.media import (
@@ -60,6 +61,7 @@ from pingset.media import (
     store_media_bytes,
 )
 from pingset.notify import Notifier
+from pingset.sso import Hooks, Look, Sso
 from pingset.stickers import (
     create_sticker_pack,
     list_sticker_packs,
@@ -80,13 +82,16 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 class RegisterRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=254)
     password: str = Field(..., min_length=6, max_length=256)
-    display_name: str = Field(..., min_length=1, max_length=80)
+    display_name: str | None = Field(default=None, min_length=1, max_length=80)
+    name: str = Field(default="", max_length=80)  # what the shared sign-in form calls it
     invite_code: str | None = None
+    device: str = ""
 
 
 class LoginRequest(BaseModel):
     email: str
     password: str
+    device: str = ""
 
 
 class UpdateProfileRequest(BaseModel):
@@ -98,7 +103,7 @@ class UpdateProfileRequest(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: str = ""  # may be left out while the account has none
     new_password: str = Field(..., min_length=6, max_length=256)
 
 
@@ -215,6 +220,12 @@ class PingsetService:
         self.ws = ws
         self.tz = timewords.zone(settings.tz)
         self.agents = AgentStore(db)
+        self.people = PingsetPeople(db, settings.media_dir)
+        self.people.on_change = self.rights_changed
+        self.people.leaving = self.hang_up
+        self.accounts = Accounts(db, self.people, self.agents, self.registration_open)
+        self.reach = Reach(db, self.people, self.agents)
+        self.loop: asyncio.AbstractEventLoop | None = None
         self.updates = UpdateQueue(db)
         self.bot_sends = RateLimiter(limit=60, window=60.0)
         self.edits = EditCoalescer(interval=0.5)
@@ -230,13 +241,77 @@ class PingsetService:
 
     # -- Auth & Tokens --
 
-    def create_session(self, user_id: str) -> str:
+    def registration_open(self) -> bool:
+        return self.settings.registration != "closed" and self.db.get_open_registration(self.settings.open_registration)
+
+    def user_out(self, user_id: str) -> dict[str, Any]:
+        """A person's own account: what it always had, and what they may do here.
+
+        `status` is the line they show others, as the installed apps read it. Only for somebody who still waits for an
+        admin does it say so instead: nobody sees them yet.
+        """
+        row = self.db.get_user_by_id(user_id)
+        out = self.serialize_user(row, viewer_media_salt=row["media_salt"], viewer_id=user_id, include_settings=True)
+        facts = self.people.facts(dict(row))
+        status = facts.pop("status")
+        return out | {"name": row["display_name"]} | facts | ({} if status == "active" else {"status": status})
+
+    # -- When somebody's rights change --
+
+    def rights_changed(self, user_id: str) -> None:
+        """Their live connection ends in gate.py; this ends their calls when they may not chat any more."""
+        if not self.reach.can(user_id, "chat"):
+            self.hang_up(user_id)
+
+    def hang_up(self, user_id: str) -> None:
+        """Takes somebody out of every open call, also one that still rings at them, and tells the others, whose apps then
+        drop the connection to them.
+
+        Sound and pictures go from device to device, so without this a call would outlive the account.
+        """
+        told: list[tuple[str, dict[str, Any]]] = []
+        with self.db.tx():
+            rows = self.db.fetchall(
+                "SELECT c.*, h.type AS chat_type FROM calls c JOIN chats h ON h.id = c.chat_id WHERE c.status IN ('ringing', 'active') "
+                "AND (EXISTS (SELECT 1 FROM json_each(c.participants_json) WHERE value = ?) "
+                "OR (h.type = 'direct' AND EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = h.id AND m.user_id = ?)))",
+                (user_id, user_id),
+            )
+            for c in rows:
+                left = [p for p in json.loads(c["participants_json"]) if p != user_id]
+                if c["chat_type"] == "group" and left:
+                    self.db.execute("UPDATE calls SET participants_json = ? WHERE id = ?", (json.dumps(left), c["id"]))
+                else:
+                    now_ts = utc_now().timestamp()
+                    status = "ended" if c["answered_at"] else "missed"
+                    self.db.execute("UPDATE calls SET status = ?, ended_at = ? WHERE id = ?", (status, ts_to_utc_iso(now_ts), c["id"]))
+                    self.changes.record(
+                        f"call.{status}",
+                        object=f"call:{c['id']}",
+                        title=self.changes.chat_title(c["chat_id"]),
+                        summary=f"{status.capitalize()} {c['call_type']} call",
+                        chat_id=c["chat_id"],
+                        fetch={"tool": "list_calls", "args": {}},
+                        at=now_ts,
+                    )
+                updated = self.db.fetchone("SELECT * FROM calls WHERE id = ?", (c["id"],))
+                for mid in self.get_chat_member_ids(c["chat_id"]):
+                    if self.ws.is_online(mid):
+                        told.append((mid, {"type": "call.update", "call": self.serialize_call(updated, mid)}))
+        if told and self.loop is not None and self.loop.is_running():
+            asyncio.run_coroutine_threadsafe(self._tell(told), self.loop)
+
+    async def _tell(self, told: list[tuple[str, dict[str, Any]]]) -> None:
+        for user_id, event in told:
+            await self.ws.send_to_user(user_id, event)
+
+    def create_session(self, user_id: str, device: str = "") -> str:
         token = generate_session_token()
         now = utc_now_iso()
         self.db.execute(
             """
-            INSERT INTO sessions(id, user_id, token_hash, prefix, expires_at, created_at, last_used_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO sessions(id, user_id, token_hash, prefix, expires_at, created_at, last_used_at, device)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 new_id("ses_"),
@@ -246,6 +321,7 @@ class PingsetService:
                 session_expiry_iso(),
                 now,
                 now,
+                device.strip()[:200],
             ),
         )
         return token
@@ -263,8 +339,9 @@ class PingsetService:
             self.db.execute("DELETE FROM sessions WHERE id = ?", (row["id"],))
             return None
         user_row = self.db.get_user_by_id(row["user_id"])
-        if not user_row:
+        if not user_row or self.people.blocked(dict(user_row)):
             return None
+        self.accounts.seen(user_row["id"])
         now = utc_now_iso()
         self.db.execute(
             "UPDATE sessions SET expires_at = ?, last_used_at = ? WHERE id = ?",
@@ -287,7 +364,7 @@ class PingsetService:
         if not row:
             return None
         user_row = self.db.get_user_by_id(row["user_id"])
-        if not user_row:
+        if not user_row or self.people.blocked(dict(user_row)):
             return None
         self.db.execute(
             "UPDATE api_keys SET last_used_at = ? WHERE id = ?",
@@ -341,12 +418,16 @@ class PingsetService:
         viewer_id: str,
         include_settings: bool = False,
         is_blocked: bool | None = None,
+        knows: Callable[[str], bool] | None = None,
     ) -> dict[str, Any]:
+        """`knows` says whose email address the viewer may see; lists ask `reach.knows` once and pass it on."""
         uid = user_row["id"]
         kind = user_row["kind"]
+        if knows is None:
+            knows = self.reach.knows(viewer_id) if uid != viewer_id else lambda _other: True
         data: dict[str, Any] = {
             "id": uid,
-            "email": user_row["email"] if kind == "person" else "",
+            "email": user_row["email"] if kind == "person" and knows(uid) else "",
             "display_name": user_row["display_name"],
             "role": user_row["role"],
             "about": user_row["about"] or "",
@@ -448,7 +529,9 @@ class PingsetService:
         start: str | None = None,
         end: str | None = None,
         by: str | None = None,
+        everybody: bool = False,
     ) -> list[dict[str, Any]]:
+        """Whom the viewer may find; with `everybody` (for admins) also who waits or is switched off."""
         r_clauses, r_params = iso_within(
             start,
             end,
@@ -479,15 +562,17 @@ class PingsetService:
             tuple(params),
         )
         agent_ids = self.agents.visible_ids(viewer_id)
+        findable, knows = self.reach.findable(viewer_id), self.reach.knows(viewer_id)
         return [
             self.serialize_user(
                 r,
                 viewer_media_salt=viewer["media_salt"],
                 viewer_id=viewer_id,
                 is_blocked=r["id"] in blocked_ids,
+                knows=knows,
             )
             for r in rows
-            if r["kind"] == "person" or r["id"] in agent_ids
+            if (r["id"] in agent_ids if r["kind"] == "agent" else everybody or findable(r["id"]))
         ]
 
     def serialize_message(self, msg_row: Any, viewer_id: str) -> dict[str, Any]:
@@ -624,11 +709,12 @@ class PingsetService:
             """,
             (chat_id,),
         )
+        knows = self.reach.knows(viewer_id)
         members = [
             {
                 "user_id": m["user_id"],
                 "display_name": m["display_name"],
-                "email": m["email"] if m["kind"] == "person" else "",
+                "email": m["email"] if m["kind"] == "person" and knows(m["user_id"]) else "",
                 "avatar_url": self._avatar_url(
                     m["avatar_media_id"],
                     viewer_media_salt=viewer_salt,
@@ -878,6 +964,7 @@ class PingsetService:
             for mid in member_ids:
                 if mid != user_id and self._is_blocked_between(user_id, mid):
                     raise HTTPException(status_code=403, detail="Cannot message a blocked user")
+        self.reach.need_write(user_id, chat_id)
 
         forwarded = 0
         if forwarded_from_id:
@@ -897,13 +984,12 @@ class PingsetService:
 
         resolved_kind = kind
         if sticker_id:
-            srow = self.db.fetchone("SELECT id FROM stickers WHERE id = ?", (sticker_id,))
-            if not srow:
+            if not self.reach.has_sticker(user_id, sticker_id):
                 raise HTTPException(status_code=404, detail="Sticker not found")
             resolved_kind = "sticker"
         elif media_id:
             mrow = self.db.fetchone("SELECT * FROM media WHERE id = ?", (media_id,))
-            if not mrow:
+            if not mrow or not self.reach.has_media(user_id, media_id):
                 raise HTTPException(status_code=404, detail="Media not found")
             if not resolved_kind:
                 cat = mrow["category"]
@@ -1006,6 +1092,8 @@ class PingsetService:
         sender_id = msg_row["sender_id"]
         for agent in self.agents.in_chat(msg_row["chat_id"]):
             if agent["user_id"] == sender_id or sender_id not in self.agents.allowed_ids(agent):
+                continue
+            if not self.reach.can(agent["user_id"], "chat"):  # its owner may not use agents any more
                 continue
             if chat_type == "group" and not mentions(msg_row["body"], agent["display_name"]):
                 continue
@@ -1417,6 +1505,11 @@ def _extract_token(request: Request) -> str:
     return cookie_token
 
 
+def _device(request: Request, name: str = "") -> str:
+    """What the list of devices calls this one; the web app makes "Chrome on Mac" of a browser's long name."""
+    return name.strip() or request.headers.get("user-agent", "") or "Browser"
+
+
 def _set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
@@ -1442,6 +1535,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        service.loop = asyncio.get_running_loop()
         if settings.run_background:
             service.notifier.start()
         try:
@@ -1477,18 +1571,23 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
     app.state.db = db
     app.state.ws = ws_manager
     app.state.service = service
+    people = app.state.people = service.people
+    reach = service.reach
 
     # -- Dependencies --
 
     def get_principal(request: Request) -> AuthPrincipal:
         token = _extract_token(request)
+        writes = request.method.upper() not in {"GET", "HEAD", "OPTIONS"}
+        if writes and "authorization" not in request.headers and token and request.headers.get(HEADER) != "1":
+            raise HTTPException(status_code=403, detail="Missing the X-Pingset: 1 header.")
         if token.startswith(BOT_KEY_PREFIX):
             raise HTTPException(status_code=403, detail="Bot keys only work on /api/v1/bot routes")
         principal = service.authenticate_token(token)
         if not principal:
             raise HTTPException(status_code=401, detail="Authentication required")
         if principal.auth_type == "api_key" and principal.scope == "read":
-            if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            if writes:
                 raise HTTPException(
                     status_code=403,
                     detail="Read-only API key cannot perform write operations",
@@ -1496,9 +1595,19 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         return principal
 
     def require_admin(principal: AuthPrincipal = Depends(get_principal)) -> AuthPrincipal:
-        if principal.user["role"] not in {"owner", "admin"}:
-            raise HTTPException(status_code=403, detail="Admin privileges required")
+        people.need_admin(principal.user)
         return principal
+
+    def need_session(principal: AuthPrincipal = Depends(get_principal)) -> AuthPrincipal:
+        """For a person's own account and keys: an agent's key must not open those."""
+        if principal.auth_type != "session":
+            raise HTTPException(status_code=403, detail="Only a signed-in person can do that, not an API key.")
+        return principal
+
+    def signed_in(response: Response, user_id: str, device: str) -> dict[str, Any]:
+        token = service.create_session(user_id, device)
+        _set_session_cookie(response, token)
+        return {"token": token, "user": service.user_out(user_id)}
 
     # -----------------------------------------------------------------------
     # 1. Health & Auth
@@ -1511,99 +1620,43 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
             "app": "pingset",
             "version": __version__,
             "users": db.count_users(),
-            "registration_open": db.get_open_registration(settings.open_registration),
+            "registration_open": service.registration_open(),
         }
 
     @app.get("/api/v1/auth/status")
     def auth_status() -> dict[str, Any]:
         has_users = db.count_users() > 0
-        reg_open = db.get_open_registration(settings.open_registration)
+        reg_open = service.registration_open()
         return {
             "has_users": has_users,
             "registration_open": reg_open,
             "invite_required": has_users and not reg_open,
         }
 
-    @app.post("/api/v1/auth/register")
-    def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
-        email = payload.email.strip().lower()
-        if "@" not in email or "." not in email.split("@", 1)[-1]:
-            raise HTTPException(status_code=400, detail="Valid email address is required")
-        if db.get_user_by_email(email):
-            raise HTTPException(status_code=409, detail="Email is already registered")
-
-        user_count = db.count_users()
-        reg_open = db.get_open_registration(settings.open_registration)
-        role = "owner" if user_count == 0 else "member"
-
-        invite_code = (payload.invite_code or "").strip()
-        if user_count > 0 and not reg_open:
-            if not invite_code:
-                raise HTTPException(status_code=403, detail="Registration is closed; invite code required")
-            inv = db.fetchone("SELECT * FROM invites WHERE code = ?", (invite_code,))
-            if not inv:
-                raise HTTPException(status_code=403, detail="Invalid invite code")
-            if is_expired_iso(inv["expires_at"]):
-                raise HTTPException(status_code=403, detail="Invite code has expired")
-            if int(inv["uses"]) >= int(inv["max_uses"]):
-                raise HTTPException(status_code=403, detail="Invite code has reached max uses")
-
-        uid = new_id("usr_")
-        media_salt = generate_media_salt()
-        now = utc_now_iso()
-        with db.connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO users(
-                    id, email, display_name, password_hash, media_salt, role,
-                    about, status, avatar_media_id, settings_json, last_seen, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, '', 'available', NULL, '{}', ?, ?, ?)
-                """,
-                (
-                    uid,
-                    email,
-                    payload.display_name.strip(),
-                    hash_password(payload.password),
-                    media_salt,
-                    role,
-                    now,
-                    now,
-                    now,
-                ),
-            )
-            if user_count > 0 and not reg_open and invite_code:
-                conn.execute("UPDATE invites SET uses = uses + 1 WHERE code = ?", (invite_code,))
-
-        token = service.create_session(uid)
-        _set_session_cookie(response, token)
-        user_row = db.get_user_by_id(uid)
+    @app.get("/api/v1/auth/state")
+    def auth_state() -> dict[str, Any]:
+        """What the sign-in page needs to know."""
+        first = db.count_users() == 0
         return {
-            "token": token,
-            "user": service.serialize_user(
-                user_row,
-                viewer_media_salt=media_salt,
-                viewer_id=uid,
-                include_settings=True,
-            ),
+            "needs_owner": first,
+            "registration_open": first or service.registration_open(),
+            "approval": people.signup["approve"],
+            "sso": app.state.sso.state(),
         }
+
+    @app.post("/api/v1/auth/register")
+    def register(payload: RegisterRequest, request: Request, response: Response) -> dict[str, Any]:
+        user = service.accounts.register(
+            payload.email, payload.password, payload.display_name or payload.name, payload.invite_code or ""
+        )
+        return signed_in(response, user["id"], _device(request, payload.device))
 
     @app.post("/api/v1/auth/login")
-    def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
-        user_row = db.get_user_by_email(payload.email)
-        if not user_row or not verify_password(payload.password, user_row["password_hash"]):
-            raise HTTPException(status_code=401, detail="Invalid email or password")
-        token = service.create_session(user_row["id"])
-        db.execute("UPDATE users SET last_seen = ? WHERE id = ?", (utc_now_iso(), user_row["id"]))
-        _set_session_cookie(response, token)
-        return {
-            "token": token,
-            "user": service.serialize_user(
-                user_row,
-                viewer_media_salt=user_row["media_salt"],
-                viewer_id=user_row["id"],
-                include_settings=True,
-            ),
-        }
+    def login(payload: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
+        user = service.accounts.login(payload.email, payload.password)
+        answer = signed_in(response, user["id"], _device(request, payload.device))
+        db.execute("UPDATE users SET last_seen = ? WHERE id = ?", (utc_now_iso(), user["id"]))
+        return answer
 
     @app.post("/api/v1/auth/logout")
     def logout(response: Response, principal: AuthPrincipal = Depends(get_principal)) -> dict[str, Any]:
@@ -1613,7 +1666,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         return {"ok": True}
 
     @app.post("/api/v1/auth/logout-all")
-    def logout_all(response: Response, principal: AuthPrincipal = Depends(get_principal)) -> dict[str, Any]:
+    def logout_all(response: Response, principal: AuthPrincipal = Depends(need_session)) -> dict[str, Any]:
         uid = principal.user["id"]
         now = utc_now_iso()
         with db.connect() as conn:
@@ -1626,16 +1679,13 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         return {"ok": True}
 
     @app.get("/api/v1/auth/me")
-    def get_me(principal: AuthPrincipal = Depends(get_principal)) -> dict[str, Any]:
-        u = db.get_user_by_id(principal.user["id"])
-        return {
-            "user": service.serialize_user(
-                u,
-                viewer_media_salt=u["media_salt"],
-                viewer_id=u["id"],
-                include_settings=True,
-            )
-        }
+    def get_me(
+        request: Request, response: Response, principal: AuthPrincipal = Depends(get_principal)
+    ) -> dict[str, Any]:
+        if principal.auth_type == "session" and request.headers.get(HEADER) == "1":
+            # The web app asks this when it opens: its cookie starts a new 30 days, like the session itself.
+            _set_session_cookie(response, _extract_token(request))
+        return {"user": service.user_out(principal.user["id"])}
 
     @app.patch("/api/v1/auth/me")
     def update_me(
@@ -1658,8 +1708,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
             if payload.avatar_media_id == "":
                 updates.append("avatar_media_id = NULL")
             else:
-                mrow = db.fetchone("SELECT id FROM media WHERE id = ?", (payload.avatar_media_id,))
-                if not mrow:
+                if not reach.has_media(uid, payload.avatar_media_id):
                     raise HTTPException(status_code=404, detail="Avatar media not found")
                 updates.append("avatar_media_id = ?")
                 params.append(payload.avatar_media_id)
@@ -1679,37 +1728,19 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
             params.append(uid)
             db.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", tuple(params))
 
-        u = db.get_user_by_id(uid)
-        return {
-            "user": service.serialize_user(
-                u,
-                viewer_media_salt=u["media_salt"],
-                viewer_id=uid,
-                include_settings=True,
-            )
-        }
+        return {"user": service.user_out(uid)}
 
     @app.post("/api/v1/auth/password")
     def change_password(
         payload: ChangePasswordRequest,
+        request: Request,
         response: Response,
-        principal: AuthPrincipal = Depends(get_principal),
+        principal: AuthPrincipal = Depends(need_session),
     ) -> dict[str, Any]:
         uid = principal.user["id"]
-        u = db.get_user_by_id(uid)
-        if not verify_password(payload.current_password, u["password_hash"]):
-            raise HTTPException(status_code=400, detail="Current password is incorrect")
-
-        new_salt = generate_media_salt()
-        new_hash = hash_password(payload.new_password)
-        with db.connect() as conn:
-            conn.execute(
-                "UPDATE users SET password_hash = ?, media_salt = ? WHERE id = ?",
-                (new_hash, new_salt, uid),
-            )
-            conn.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
-
-        new_token = service.create_session(uid)
+        was = db.fetchone("SELECT device FROM sessions WHERE id = ?", (principal.session_id,))
+        service.accounts.change_password(uid, payload.current_password, payload.new_password)
+        new_token = service.create_session(uid, (was["device"] if was else "") or _device(request))
         _set_session_cookie(response, new_token)
         return {"ok": True, "token": new_token}
 
@@ -1747,7 +1778,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
     @app.post("/api/v1/keys")
     def create_api_key(
         payload: CreateApiKeyRequest,
-        principal: AuthPrincipal = Depends(get_principal),
+        principal: AuthPrincipal = Depends(need_session),
     ) -> dict[str, Any]:
         raw_key = generate_api_key()
         key_id = new_id("key_")
@@ -1768,8 +1799,8 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
             ),
         )
         return {
-            "id": key_id,
             "key": raw_key,
+            "id": key_id,
             "prefix": API_KEY_PREFIX,
             "scope": payload.scope,
             "created_at": now,
@@ -1778,7 +1809,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
     @app.delete("/api/v1/keys/{key_id}")
     def revoke_api_key(
         key_id: str,
-        principal: AuthPrincipal = Depends(get_principal),
+        principal: AuthPrincipal = Depends(need_session),
     ) -> dict[str, Any]:
         count = db.execute(
             "UPDATE api_keys SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
@@ -1841,7 +1872,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         by: str | None = None,
         principal: AuthPrincipal = Depends(require_admin),
     ) -> dict[str, Any]:
-        return {"users": service.list_users(principal.user["id"], start=from_, end=to, by=by)}
+        return {"users": service.list_users(principal.user["id"], start=from_, end=to, by=by, everybody=True)}
 
     @app.post("/api/v1/admin/invites")
     def admin_create_invite(
@@ -1904,13 +1935,13 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
     ) -> dict[str, Any]:
         if payload.open_registration is not None:
             db.set_open_registration(payload.open_registration)
-        return {"open_registration": db.get_open_registration(settings.open_registration)}
+        return {"open_registration": service.registration_open()}
 
     # -----------------------------------------------------------------------
     # 2. Users & Contacts
     # -----------------------------------------------------------------------
 
-    @app.get("/api/v1/users")
+    @app.get("/api/v1/contacts")  # also GET /users without the web app's header: see Front in accounts_here.py
     def list_users_route(
         q: str | None = None,
         from_: str | None = Query(default=None, alias="from"),
@@ -1927,7 +1958,9 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
     ) -> dict[str, Any]:
         if user_id == principal.user["id"]:
             raise HTTPException(status_code=400, detail="Cannot block yourself")
-        if not db.get_user_by_id(user_id):
+        if not db.get_user_by_id(user_id) or user_id not in reach.neighbours(principal.user["id"]) | {
+            u["id"] for u in service.list_users(principal.user["id"])
+        }:
             raise HTTPException(status_code=404, detail="User not found")
         db.execute(
             "INSERT OR IGNORE INTO blocks(blocker_id, blocked_id, created_at) VALUES (?, ?, ?)",
@@ -2012,9 +2045,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         uid = principal.user["id"]
         other_id = payload.user_id
         other = db.get_user_by_id(other_id)
-        if not other:
-            raise HTTPException(status_code=404, detail="Target user not found")
-        if other["kind"] == "agent" and not service.agents.can_use(other_id, uid):
+        if other and other["kind"] == "agent" and not service.agents.can_use(other_id, uid):
             raise HTTPException(status_code=403, detail="You are not allowed to use this agent")
 
         # Idempotent lookup for existing 1:1 chat
@@ -2023,9 +2054,9 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
                 """
                 SELECT c.id FROM chats c
                 JOIN chat_members cm ON cm.chat_id = c.id
-                WHERE c.type = 'direct' AND cm.user_id = ?
+                WHERE c.type = 'direct' AND cm.user_id = ? AND c.name = ''
                 GROUP BY c.id
-                HAVING COUNT(*) = 1
+                HAVING (SELECT COUNT(*) FROM chat_members a WHERE a.chat_id = c.id) = 1
                 """,
                 (uid,),
             )
@@ -2043,6 +2074,12 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
 
         if existing:
             return {"chat": service.serialize_chat(existing["id"], uid)}
+        # Said before anything else: whether an id exists is none of the business of somebody who can't find people.
+        if other_id != uid and not (other and other["kind"] == "agent"):
+            if not reach.can(uid, "people"):
+                raise errors.Forbidden(reach.FIRST)
+            if not other or not reach.findable(uid)(other_id):
+                raise HTTPException(status_code=404, detail="Target user not found")
 
         chat_id = new_id("cht_")
         now_ts = utc_now().timestamp()
@@ -2097,8 +2134,9 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
     ) -> dict[str, Any]:
         uid = principal.user["id"]
         unique_members = {uid}
+        findable = reach.findable(uid)
         for mid in payload.member_ids:
-            if db.get_user_by_id(mid):
+            if (service.agents.get(mid) is not None) or (db.get_user_by_id(mid) and findable(mid)):
                 unique_members.add(mid)
         service.check_agents_addable(unique_members - {uid}, uid)
 
@@ -2189,8 +2227,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
                 if chat_row["avatar_media_id"] is not None:
                     notes.append("Removed avatar")
             else:
-                mrow = db.fetchone("SELECT id FROM media WHERE id = ?", (payload.avatar_media_id,))
-                if not mrow:
+                if not reach.has_media(uid, payload.avatar_media_id):
                     raise HTTPException(status_code=404, detail="Avatar media not found")
                 updates.append("avatar_media_id = ?")
                 params.append(payload.avatar_media_id)
@@ -2285,11 +2322,12 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
 
         to_add: list[tuple[str, str]] = []
         seen_add: set[str] = set()
+        findable = reach.findable(uid)
         for mid in payload.user_ids:
             if mid in existing or mid in seen_add:
                 continue
             urow = db.get_user_by_id(mid)
-            if urow:
+            if urow and (urow["kind"] == "agent" or findable(mid)):
                 to_add.append((mid, str(urow["display_name"])))
                 seen_add.add(mid)
 
@@ -2560,6 +2598,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
             raise HTTPException(status_code=403, detail="Only the sender can edit a message")
         if msg["deleted_for_all"]:
             raise HTTPException(status_code=400, detail="Cannot edit a deleted message")
+        reach.need_write(uid, service.require_chat_member(msg["chat_id"], uid)["chat_id"])
 
         now = utc_now_iso()
         db.execute(
@@ -2632,6 +2671,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         if not msg:
             raise HTTPException(status_code=404, detail="Message not found")
         service.require_chat_member(msg["chat_id"], uid)
+        reach.need_write(uid, msg["chat_id"])
 
         existing = db.fetchone(
             "SELECT 1 FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?",
@@ -2679,6 +2719,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         if not msg:
             raise HTTPException(status_code=404, detail="Message not found")
         service.require_chat_member(msg["chat_id"], uid)
+        reach.need_write(uid, msg["chat_id"])
 
         db.execute("UPDATE messages SET pinned = ? WHERE id = ?", (1 if payload.pinned else 0, message_id))
         updated = db.fetchone("SELECT * FROM messages WHERE id = ?", (message_id,))
@@ -2852,6 +2893,8 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         )
         if not valid:
             raise HTTPException(status_code=403, detail="Invalid or expired media signature")
+        if not reach.can(signer_user_id, "chat"):  # the gate lets these addresses through, so this is asked here
+            raise HTTPException(status_code=403, detail="This address no longer works")
 
         file_path = resolve_media_path(settings.media_dir, mrow["stored_name"])
         if not file_path:
@@ -2881,7 +2924,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         mrow = db.fetchone("SELECT * FROM media WHERE id = ?", (media_id,))
         if not mrow:
             raise HTTPException(status_code=404, detail="Media not found")
-        if mrow["uploader_id"] != principal.user["id"] and principal.user["role"] not in {"owner", "admin"}:
+        if mrow["uploader_id"] != principal.user["id"] and not people.is_admin(principal.user):
             raise HTTPException(status_code=403, detail="Not permitted to delete this media")
 
         file_path = resolve_media_path(settings.media_dir, mrow["stored_name"])
@@ -2910,6 +2953,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
                 secret_key=settings.secret_key,
                 viewer_media_salt=u["media_salt"],
                 viewer_id=u["id"],
+                everybody=reach.can(u["id"], "people"),
             )
         }
 
@@ -2935,7 +2979,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
             raise HTTPException(status_code=404, detail="Sticker pack not found")
         if pack["built_in"]:
             raise HTTPException(status_code=403, detail="Cannot modify built-in sticker packs")
-        if pack["owner_id"] != uid and principal.user["role"] not in {"owner", "admin"}:
+        if pack["owner_id"] != uid and not people.is_admin(principal.user):
             raise HTTPException(status_code=403, detail="Not permitted to modify this sticker pack")
 
         raw = await file.read()
@@ -3025,7 +3069,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
             raise HTTPException(status_code=404, detail="Sticker not found")
         if srow["built_in"]:
             raise HTTPException(status_code=403, detail="Cannot delete built-in stickers")
-        if srow["owner_id"] != principal.user["id"] and principal.user["role"] not in {"owner", "admin"}:
+        if srow["owner_id"] != principal.user["id"] and not people.is_admin(principal.user):
             raise HTTPException(status_code=403, detail="Not permitted to delete this sticker")
 
         db.execute("DELETE FROM stickers WHERE id = ?", (sticker_id,))
@@ -3060,6 +3104,11 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
             service.agents.get(mid) is not None for mid in service.get_chat_member_ids(payload.chat_id)
         ):
             raise HTTPException(status_code=400, detail="Agents can't take calls")
+        if chat_row["type"] == "direct" and any(
+            service._is_blocked_between(uid, mid) for mid in service.get_chat_member_ids(payload.chat_id) if mid != uid
+        ):
+            raise HTTPException(status_code=403, detail="Cannot call a blocked user")
+        reach.need_write(uid, payload.chat_id)
 
         call_id = new_id("cal_")
         now_ts = utc_now().timestamp()
@@ -3237,6 +3286,11 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
 
     @app.websocket("/api/v1/ws")
     async def websocket_endpoint(websocket: WebSocket, token: str = Query(default="")) -> None:
+        if not token:
+            # Signed in with the cookie, as after single sign-on. Only our own page may use it.
+            origin = websocket.headers.get("origin", "")
+            if not origin or origin.split("://", 1)[-1] == websocket.headers.get("host", ""):
+                token = websocket.cookies.get(SESSION_COOKIE_NAME, "")
         principal = service.authenticate_session(token)
         if not principal:
             await websocket.close(code=4401)
@@ -3249,9 +3303,9 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
         db.execute("UPDATE users SET last_seen = ? WHERE id = ?", (now, uid))
 
         if came_online:
-            await ws_manager.broadcast(
+            await ws_manager.send_to_users(
+                reach.watchers(uid, ws_manager.online_user_ids()),
                 {"type": "presence", "user_id": uid, "online": True, "last_seen": now},
-                exclude_user_id=uid,
             )
 
         try:
@@ -3272,7 +3326,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
                         "SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?",
                         (chat_id, uid),
                     )
-                    if not is_member:
+                    if not is_member or not reach.may_write(uid, chat_id):
                         continue
                     await ws_manager.send_to_users(
                         service.get_chat_member_ids(chat_id),
@@ -3328,7 +3382,7 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
                     if not crow:
                         continue
                     members = set(service.get_chat_member_ids(crow["chat_id"]))
-                    if uid not in members or target_user_id not in members:
+                    if uid not in members or target_user_id not in members or not reach.may_write(uid, crow["chat_id"]):
                         continue
                     await ws_manager.send_to_user(
                         target_user_id,
@@ -3347,13 +3401,56 @@ def create_app(data_dir: str | Path | None = None, *, run_background: bool | Non
             last_seen = utc_now_iso()
             db.execute("UPDATE users SET last_seen = ? WHERE id = ?", (last_seen, uid))
             if went_offline:
-                await ws_manager.broadcast(
+                await ws_manager.send_to_users(
+                    reach.watchers(uid, ws_manager.online_user_ids()),
                     {"type": "presence", "user_id": uid, "online": False, "last_seen": last_seen},
-                    exclude_user_id=uid,
                 )
+            # The command on the server changes rights in a process of its own; the gate ends this connection then.
+            service.rights_changed(uid)
 
-    register_agent_routes(app, service, get_principal, _extract_token)
+    register_agent_routes(app, service, get_principal, need_session, _extract_token)
     register_feed_routes(app, service, get_principal)
+
+    # -- The shared accounts: People, single sign-on, and the gate before everything --
+
+    def person(request: Request) -> dict[str, Any]:
+        return need_session(get_principal(request)).user
+
+    def who(request: Request) -> dict[str, Any] | None:
+        got = service.accounts.check(request.cookies.get(SESSION_COOKIE_NAME))
+        return got[0] if got and got[1]["kind"] == "session" else None
+
+    def enter(request: Request, response: Response, user: dict[str, Any], device: str) -> dict[str, Any]:
+        return signed_in(response, user["id"], _device(request, device))
+
+    app.state.sso = Sso(
+        settings.sso,
+        Hooks(
+            linked=people.linked,
+            link=people.link,
+            find=service.accounts.find,
+            join=service.accounts.join,
+            password=lambda email, password, _form: service.accounts.login(email, password),
+            enter=enter,
+            who=who,
+            blocked=people.blocked,
+        ),
+        Look("Pingset", "#0E1114", "#15191F", "#E6EDF3", "#14B8A6", "#042420", "/app/icon.svg"),
+        SESSION_COOKIE_NAME,
+        ("com.openvibes.pingset",),
+    )
+    app.include_router(people_routes.router(people, person, service.accounts.set_password))
+    app.include_router(app.state.sso.router())
+    app.add_middleware(
+        Gate,
+        people=people,
+        check=service.accounts.check,
+        cookie=SESSION_COOKIE_NAME,
+        rules=access.RULES,
+        tools=access.TOOLS,
+        streams=access.STREAMS,
+    )
+    app.add_middleware(Front)
 
     # -----------------------------------------------------------------------
     # 9. MCP Server (/mcp)

@@ -12,7 +12,6 @@ import {
   loadLocalPrefs,
   renderAvatar,
   saveLocalPrefs,
-  setToken,
   showToast,
 } from './api.js';
 import { ws } from './ws.js';
@@ -26,12 +25,12 @@ import {
   showIncomingCall,
 } from './ui-calls.js';
 import { renderSettingsView, setSettingsTab } from './ui-settings.js';
+import { noAccess, signIn } from './signin.js';
 import { loadAgents, openAgentProfile, refreshAgentProfile, renderAgentsView } from './ui-agents.js';
 import { closeModal, isModalOpen, openCommandPalette } from './ui-modals.js';
 
 const state = {
   user: null,
-  authStatus: { has_users: true, registration_open: false, invite_required: true },
   view: 'chats', // chats | calls | contacts | agents | storage | settings
   chats: [],
   activeChatId: null,
@@ -124,6 +123,7 @@ async function loadStickerPacks() {
 
 async function selectChat(chatId, { highlightMsgId = null } = {}) {
   state.view = 'chats';
+  setHash('');
   state.activeChatId = chatId;
   const chat = state.chats.find((c) => c.id === chatId);
   if (chat) chat.unread_count = 0;
@@ -234,21 +234,20 @@ async function logout(everywhere = false) {
   } catch {
     // ignore
   }
-  ws.disconnect();
-  callManager.cleanup();
-  clearIncomingCall();
-  clearToken();
-  state.user = null;
-  state.chats = [];
-  state.activeChatId = null;
-  state.messagesByChat = {};
-  state.calls = [];
-  state.accountMenuOpen = false;
+  leaveWorkspace();
+  state.view = 'chats';
+  setHash('');
   showAuthScreen();
+}
+
+/** Whether this is switched on for the person (ids as in access.py). The server refuses by itself; this only hides. */
+function may(feature) {
+  return Boolean(state.user?.features?.includes(feature));
 }
 
 const ctx = {
   state,
+  may,
   render,
   renderTopbar,
   updatePrefs,
@@ -262,6 +261,7 @@ const ctx = {
   upsertMessage,
   handleMessageDeleted,
   logout,
+  setHash,
   openAgentProfile: (agentId) => openAgentProfile(agentId, ctx),
 };
 
@@ -297,9 +297,13 @@ function renderTopbar() {
         <button class="nav-tab ${state.view === 'contacts' ? 'active' : ''}" data-nav="contacts">
           ${icon('users', 15)} <span>Contacts</span>
         </button>
-        <button class="nav-tab ${state.view === 'agents' ? 'active' : ''}" data-nav="agents">
+        ${
+          may('agents') || state.agents.length
+            ? `<button class="nav-tab ${state.view === 'agents' ? 'active' : ''}" data-nav="agents">
           ${icon('bot', 15)} <span>Agents</span>
-        </button>
+        </button>`
+            : ''
+        }
         <button class="nav-tab ${state.view === 'storage' ? 'active' : ''}" data-nav="storage">
           ${icon('database', 15)} <span>Storage</span>
         </button>
@@ -329,7 +333,8 @@ function renderTopbar() {
               <div class="account-dd-email">${escapeHtml(state.user.email || '')}</div>
             </div>
             <button class="account-dd-item" data-dd="profile">${icon('settings', 14)} Profile &amp; Settings</button>
-            <button class="account-dd-item" data-dd="ai">${icon('sparkle', 14)} AI Access &amp; MCP</button>
+            ${state.user.admin ? `<button class="account-dd-item" data-dd="people">${icon('users', 14)} People</button>` : ''}
+            ${may('agents') ? `<button class="account-dd-item" data-dd="ai">${icon('sparkle', 14)} AI Access &amp; MCP</button>` : ''}
             <button class="account-dd-item text-danger" data-dd="logout">${icon('logout', 14)} Sign Out</button>
           </div>
         `
@@ -353,14 +358,11 @@ function renderTopbar() {
     btn.addEventListener('click', () => {
       const act = btn.dataset.dd;
       state.accountMenuOpen = false;
-      if (act === 'profile') {
-        setSettingsTab('profile');
-        switchView('settings');
-      } else if (act === 'ai') {
-        setSettingsTab('ai');
-        switchView('settings');
-      } else if (act === 'logout') {
+      if (act === 'logout') {
         logout(false);
+      } else {
+        setSettingsTab(act);
+        switchView('settings');
       }
     });
   });
@@ -382,7 +384,7 @@ function renderContactsView(container) {
       <div class="page-header">
         <div>
           <h1 class="page-title">Contacts</h1>
-          <p class="page-sub">People registered on your Pingset server</p>
+          <p class="page-sub">${may('people') ? 'People registered on your Pingset server' : 'People who wrote to you, and your agents'}</p>
         </div>
         <div class="page-header-right">
           <input type="search" id="contacts-search" class="input input-sm" placeholder="Search contacts…" value="${escapeHtml(state.contactsSearch)}" autocomplete="off">
@@ -433,7 +435,13 @@ function renderContactsView(container) {
             : `<div class="empty-state">
                 <div class="empty-icon">${icon('users', 28)}</div>
                 <div class="empty-title">No contacts found</div>
-                <div class="empty-sub">Invite family or teammates from Settings → Admin.</div>
+                <div class="empty-sub">${
+                  state.user?.admin
+                    ? 'Invite family or teammates from Settings → Admin.'
+                    : may('people')
+                    ? 'Nobody else is here yet.'
+                    : 'Somebody has to write to you first. An admin of this server can let you find people yourself.'
+                }</div>
               </div>`
         }
       </div>
@@ -496,8 +504,23 @@ function renderContactsView(container) {
   });
 }
 
+// Only the settings have addresses (#/settings/people): single sign-on comes back to one, and they can be linked to.
+function setHash(hash) {
+  if (window.location.hash !== hash) {
+    window.history.replaceState(null, '', hash || window.location.pathname + window.location.search);
+  }
+}
+
+function openHash() {
+  const [, tab] = window.location.hash.match(/^#\/settings\/([a-z]+)$/) || [];
+  if (!tab) return;
+  setSettingsTab(tab);
+  state.view = 'settings';
+}
+
 function switchView(nextView) {
   state.view = nextView;
+  if (nextView !== 'settings') setHash('');
   state.accountMenuOpen = false;
   if (nextView === 'calls') refreshCalls();
   if (nextView === 'contacts') loadUsers();
@@ -539,132 +562,61 @@ function openSearchPalette() {
   });
 }
 
-// --- Auth Screen ---
+// --- Signing in, and what somebody may use ---
 
-async function showAuthScreen() {
-  const authRoot = document.getElementById('auth-root');
-  const appRoot = document.getElementById('app-root');
-  appRoot.classList.add('hidden');
-  authRoot.classList.remove('hidden');
+function showAuthScreen() {
+  return signIn(async () => bootAuthenticated((await api.me()).user));
+}
 
+function mayUse(user) {
+  return user.status !== 'waiting' && (user.features || []).includes('chat');
+}
+
+/** Forgets everything that belongs to the person who was here. */
+function leaveWorkspace() {
+  ws.disconnect();
+  callManager.cleanup();
+  clearIncomingCall();
+  closeModal();
+  Object.assign(state, {
+    user: null,
+    chats: [],
+    activeChatId: null,
+    messagesByChat: {},
+    hasMoreByChat: {},
+    users: [],
+    agents: [],
+    calls: [],
+    stickerPacks: [],
+    typingByChat: {},
+    agentStatus: {},
+    accountMenuOpen: false,
+  });
+  document.getElementById('workspace').replaceChildren();
+}
+
+/** The live connection closed: maybe only the network, maybe an admin changed what this person may use. */
+async function checkRights() {
+  const before = state.user;
+  if (!before) return;
+  let user;
   try {
-    state.authStatus = await api.authStatus();
+    user = (await api.me()).user; // 401 signs out, see bindGlobalEvents
   } catch {
-    state.authStatus = { has_users: true, registration_open: false, invite_required: true };
+    return;
   }
-
-  let mode = state.authStatus.has_users ? 'login' : 'register';
-
-  const drawAuth = (errorMsg = '') => {
-    const firstSetup = !state.authStatus.has_users;
-    const needInvite = state.authStatus.has_users && state.authStatus.invite_required && !state.authStatus.registration_open;
-
-    authRoot.innerHTML = `
-      <div class="auth-card">
-        <div class="auth-brand">
-          <img src="/app/icon.svg" alt="Pingset" width="44" height="44">
-          <div>
-            <h1>Pingset</h1>
-            <p>Your private line, hosted at home.</p>
-          </div>
-        </div>
-
-        ${
-          firstSetup
-            ? `<div class="notice-box">First-time setup: create the server owner account.</div>`
-            : `
-          <div class="auth-tabs">
-            <button type="button" class="auth-tab ${mode === 'login' ? 'active' : ''}" data-auth-mode="login">Sign In</button>
-            <button type="button" class="auth-tab ${mode === 'register' ? 'active' : ''}" data-auth-mode="register">Create Account</button>
-          </div>
-        `
-        }
-
-        ${errorMsg ? `<div class="auth-error">${escapeHtml(errorMsg)}</div>` : ''}
-
-        <form id="auth-form" class="form-stack">
-          ${
-            mode === 'register'
-              ? `
-            <label class="field">
-              <span>Display Name</span>
-              <input type="text" class="input" id="auth-name" placeholder="Alex Rivera" required autocomplete="name">
-            </label>
-          `
-              : ''
-          }
-          <label class="field">
-            <span>Email</span>
-            <input type="email" class="input" id="auth-email" placeholder="you@example.com" required autocomplete="email">
-          </label>
-          <label class="field">
-            <span>Password</span>
-            <input type="password" class="input" id="auth-password" placeholder="••••••••" required minlength="8" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}">
-          </label>
-          ${
-            mode === 'register' && needInvite
-              ? `
-            <label class="field">
-              <span>Invite Code</span>
-              <input type="text" class="input mono" id="auth-invite" placeholder="Enter invite code from server owner" required autocomplete="off">
-            </label>
-          `
-              : mode === 'register' && !firstSetup
-              ? `
-            <label class="field">
-              <span>Invite Code (optional)</span>
-              <input type="text" class="input mono" id="auth-invite" placeholder="Optional" autocomplete="off">
-            </label>
-          `
-              : ''
-          }
-          <button type="submit" class="btn btn-primary btn-full auth-submit">
-            ${mode === 'login' ? 'Sign In' : firstSetup ? 'Create Owner Account' : 'Create Account'}
-          </button>
-        </form>
-
-        <div class="auth-footer">
-          <a href="/">Server Status</a>
-          <span>·</span>
-          <a href="/api/docs">API Docs</a>
-        </div>
-      </div>
-    `;
-
-    authRoot.querySelectorAll('[data-auth-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        mode = btn.dataset.authMode;
-        drawAuth();
-      });
-    });
-
-    authRoot.querySelector('#auth-form')?.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const email = authRoot.querySelector('#auth-email')?.value.trim();
-      const password = authRoot.querySelector('#auth-password')?.value || '';
-      const display_name = authRoot.querySelector('#auth-name')?.value.trim();
-      const invite_code = authRoot.querySelector('#auth-invite')?.value.trim();
-
-      try {
-        const res =
-          mode === 'login'
-            ? await api.login({ email, password })
-            : await api.register({
-                email,
-                password,
-                display_name,
-                ...(invite_code ? { invite_code } : {}),
-              });
-        if (!res.token || !res.user) throw new Error('Invalid auth response');
-        setToken(res.token);
-        await bootAuthenticated(res.user);
-      } catch (err) {
-        drawAuth(err.message || 'Authentication failed');
-      }
-    });
-  };
-
-  drawAuth();
+  if (state.user !== before) return;
+  const rights = (u) => JSON.stringify([u.role, u.status === 'waiting', u.features]);
+  if (rights(user) === rights(before)) return;
+  if (!mayUse(user)) {
+    leaveWorkspace();
+    noAccess(user, () => logout(false));
+    return;
+  }
+  state.user = user;
+  closeModal();
+  render();
+  loadEverything();
 }
 
 // --- Realtime WebSocket Wiring ---
@@ -803,8 +755,17 @@ function bindWebSocketEvents() {
   callManager.onChange(() => renderCallOverlay(ctx));
 }
 
+function loadEverything() {
+  return Promise.all([loadChats(), loadUsers(), loadAgents(ctx), loadStickerPacks(), refreshCalls()]);
+}
+
 async function bootAuthenticated(user) {
+  if (!mayUse(user)) {
+    noAccess(user, () => logout(false));
+    return;
+  }
   state.user = user;
+  openHash();
   if (user.settings && typeof user.settings === 'object') {
     state.prefs = { ...state.prefs, ...user.settings };
     saveLocalPrefs(state.prefs);
@@ -816,8 +777,8 @@ async function bootAuthenticated(user) {
 
   render();
   ws.connect();
-  await Promise.all([loadChats(), loadUsers(), loadAgents(ctx), loadStickerPacks(), refreshCalls()]);
-  if (!state.activeChatId && state.chats.length > 0 && window.innerWidth > 768) {
+  await loadEverything();
+  if (state.view === 'chats' && !state.activeChatId && state.chats.length > 0 && window.innerWidth > 768) {
     const first = state.chats.find((c) => !c.archived) || state.chats[0];
     if (first) selectChat(first.id);
   }
@@ -854,6 +815,11 @@ function bindGlobalEvents() {
       logout(false);
     }
   });
+  window.addEventListener('pingset:closed', checkRights);
+  window.addEventListener('hashchange', () => {
+    openHash();
+    render();
+  });
 }
 
 function setupTestModeIfRequested() {
@@ -874,6 +840,9 @@ function setupTestModeIfRequested() {
         email: 'you@example.com',
         display_name: 'Alex Rivera',
         role: 'owner',
+        admin: true,
+        features: ['chat', 'people', 'groups', 'agents', 'summaries'],
+        has_password: true,
         about: 'Hosted at home',
         status: 'available',
       };
@@ -961,17 +930,19 @@ async function init() {
   bindGlobalEvents();
   const isTest = setupTestModeIfRequested();
 
-  const token = getToken();
-  if (token) {
-    try {
-      const res = await api.me();
-      if (res && res.user) {
-        await bootAuthenticated(res.user);
-        return;
-      }
-    } catch {
-      clearToken();
-    }
+  const oldToken = getToken();
+  const user = await api
+    .me()
+    .catch((err) => (err.status === 401 && oldToken ? api.me(oldToken) : Promise.reject(err)))
+    .then((res) => res.user)
+    .catch((err) => {
+      if (err.status === 401) clearToken();
+      return null;
+    });
+  if (user) {
+    clearToken(); // the answer set the cookie
+    await bootAuthenticated(user);
+    return;
   }
 
   if (isTest && new URLSearchParams(window.location.search).get('mock') === '1') {

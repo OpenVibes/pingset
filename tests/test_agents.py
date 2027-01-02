@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from accounts_setup import newcomers_get_all
 from pingset.app import create_app
 from pingset.db import SCHEMA_SQL
 
@@ -36,6 +37,7 @@ def _people(client: TestClient) -> tuple[dict, dict, dict]:
         "/api/v1/auth/register",
         json={"email": "alice@example.com", "password": "password123", "display_name": "Alice"},
     ).json()
+    newcomers_get_all(client, alice["token"])
     code = client.post(
         "/api/v1/admin/invites", json={"max_uses": 5}, headers=_auth(alice["token"])
     ).json()["code"]

@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from accounts_setup import newcomers_get_all
 from pingset.app import create_app
 
 
@@ -44,6 +45,7 @@ def _register_owner_and_member(client: TestClient) -> tuple[dict, dict]:
     assert r1.status_code == 200, r1.text
     alice = r1.json()
     assert alice["user"]["role"] == "owner"
+    newcomers_get_all(client, alice["token"])
 
     inv = client.post(
         "/api/v1/admin/invites",
@@ -79,13 +81,13 @@ def test_health_and_auth_lifecycle(client: TestClient):
     assert h.json() == {
         "status": "ok",
         "app": "pingset",
-        "version": "0.3.2",
+        "version": "0.4.0",
         "users": 0,
-        "registration_open": False,
+        "registration_open": True,
     }
 
     st = client.get("/api/v1/auth/status").json()
-    assert st == {"has_users": False, "registration_open": False, "invite_required": False}
+    assert st == {"has_users": False, "registration_open": True, "invite_required": False}
 
     # First user becomes owner
     r1 = client.post(
@@ -98,7 +100,11 @@ def test_health_and_auth_lifecycle(client: TestClient):
     assert owner["user"]["role"] == "owner"
     assert owner["user"]["email"] == "owner@example.com"
 
-    # Registration is now closed without invite
+    # Signing up stays open, until an admin closes it
+    st2 = client.get("/api/v1/auth/status").json()
+    assert st2 == {"has_users": True, "registration_open": True, "invite_required": False}
+    closed = client.patch("/api/v1/admin/settings", json={"open_registration": False}, headers=_auth(owner["token"]))
+    assert closed.status_code == 200 and closed.json()["open_registration"] is False
     st2 = client.get("/api/v1/auth/status").json()
     assert st2 == {"has_users": True, "registration_open": False, "invite_required": True}
 

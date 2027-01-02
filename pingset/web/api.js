@@ -12,6 +12,7 @@ export class ApiError extends Error {
   }
 }
 
+// Where older versions kept the session. It is a cookie now; app.js trades an old token for one, once.
 export function getToken() {
   try {
     return localStorage.getItem(TOKEN_KEY) || '';
@@ -20,17 +21,12 @@ export function getToken() {
   }
 }
 
-export function setToken(token) {
+export function clearToken() {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
   } catch {
     // ignore storage errors
   }
-}
-
-export function clearToken() {
-  setToken('');
 }
 
 export function loadLocalPrefs() {
@@ -70,12 +66,11 @@ function buildQuery(params = {}) {
   return s ? `?${s}` : '';
 }
 
-async function request(path, options = {}) {
-  const token = getToken();
-  const headers = new Headers(options.headers || {});
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
+// Says that a request comes from this page, which the server wants to see before it trusts the cookie.
+const OWN = { 'X-Pingset': '1' };
+
+export async function request(path, options = {}) {
+  const headers = new Headers({ ...OWN, ...options.headers });
   let body = options.body;
   if (body && !(body instanceof FormData) && typeof body === 'object') {
     headers.set('Content-Type', 'application/json');
@@ -102,9 +97,9 @@ async function request(path, options = {}) {
 
   if (!res.ok) {
     const msg =
-      (data && (data.detail || data.message || data.error)) ||
+      (data && (data.detail?.[0]?.msg || data.detail || data.message || data.error)) ||
       `HTTP ${res.status}`;
-    if (res.status === 401 && token && !options.skipAuthEvent) {
+    if (res.status === 401 && !options.skipAuthEvent) {
       window.dispatchEvent(new CustomEvent('pingset:unauthorized'));
     }
     throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg), data);
@@ -115,16 +110,12 @@ async function request(path, options = {}) {
 export const api = {
   // Health & Auth Status
   health: () => request('/api/v1/health', { skipAuthEvent: true }),
-  authStatus: () => request('/api/v1/auth/status', { skipAuthEvent: true }),
 
-  // Accounts
-  register: (payload) =>
-    request('/api/v1/auth/register', { method: 'POST', body: payload, skipAuthEvent: true }),
-  login: (payload) =>
-    request('/api/v1/auth/login', { method: 'POST', body: payload, skipAuthEvent: true }),
-  logout: () => request('/api/v1/auth/logout', { method: 'POST' }),
-  logoutAll: () => request('/api/v1/auth/logout-all', { method: 'POST' }),
-  me: () => request('/api/v1/auth/me'),
+  // Accounts (signing in and up: signin.js)
+  logout: () => request('/api/v1/auth/logout', { method: 'POST', skipAuthEvent: true }),
+  logoutAll: () => request('/api/v1/auth/logout-all', { method: 'POST', skipAuthEvent: true }),
+  me: (oldToken = '') =>
+    request('/api/v1/auth/me', oldToken ? { headers: { Authorization: `Bearer ${oldToken}` } } : {}),
   updateMe: (payload) => request('/api/v1/auth/me', { method: 'PATCH', body: payload }),
   changePassword: (current_password, new_password) =>
     request('/api/v1/auth/password', {
@@ -159,7 +150,6 @@ export const api = {
     }),
 
   // Admin
-  adminListUsers: () => request('/api/v1/admin/users'),
   adminListInvites: () => request('/api/v1/admin/invites'),
   adminCreateInvite: (payload = {}) =>
     request('/api/v1/admin/invites', { method: 'POST', body: payload }),
@@ -169,7 +159,7 @@ export const api = {
     request('/api/v1/admin/settings', { method: 'PATCH', body: payload }),
 
   // Users & Contacts
-  listUsers: (q = '') => request(`/api/v1/users${buildQuery({ q })}`),
+  listUsers: (q = '') => request(`/api/v1/contacts${buildQuery({ q })}`),
   blockUser: (userId) =>
     request(`/api/v1/contacts/${encodeURIComponent(userId)}/block`, { method: 'POST' }),
   unblockUser: (userId) =>
@@ -270,8 +260,7 @@ export const api = {
 
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/v1/media');
-      const token = getToken();
-      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      for (const [name, value] of Object.entries(OWN)) xhr.setRequestHeader(name, value);
 
       if (onProgress && xhr.upload) {
         xhr.upload.onprogress = (ev) => {

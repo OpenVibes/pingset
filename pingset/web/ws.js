@@ -1,7 +1,5 @@
 // Pingset auto-reconnecting WebSocket client
 
-import { getToken } from './api.js';
-
 export class PingsetWS {
   constructor() {
     this.ws = null;
@@ -54,8 +52,6 @@ export class PingsetWS {
   }
 
   connect() {
-    const token = getToken();
-    if (!token) return;
     this.shouldReconnect = true;
     this._clearTimers();
 
@@ -64,7 +60,7 @@ export class PingsetWS {
     }
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/api/v1/ws?token=${encodeURIComponent(token)}`;
+    const url = `${proto}//${window.location.host}/api/v1/ws`;
     this.setStatus('connecting');
 
     let socket;
@@ -101,17 +97,13 @@ export class PingsetWS {
       // onclose handles reconnect
     };
 
-    socket.onclose = (ev) => {
+    socket.onclose = () => {
       if (this.ws !== socket) return;
       this._stopHeartbeat();
       this.ws = null;
       this.setStatus('closed');
-      // 4001/4003 indicate auth rejection; don't spin forever
-      if (ev.code === 4001 || ev.code === 4003) {
-        this.shouldReconnect = false;
-        window.dispatchEvent(new CustomEvent('pingset:unauthorized'));
-        return;
-      }
+      // The server also closes it when somebody's rights change or their session ends: app.js asks which it was.
+      if (this.shouldReconnect) window.dispatchEvent(new CustomEvent('pingset:closed'));
       if (this.shouldReconnect) {
         this._scheduleReconnect();
       }
@@ -183,7 +175,7 @@ export class PingsetWS {
     this.reconnectAttempts += 1;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (this.shouldReconnect && getToken()) {
+      if (this.shouldReconnect) {
         this.connect();
       }
     }, delay);

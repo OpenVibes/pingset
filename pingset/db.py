@@ -321,6 +321,7 @@ ADDED_COLUMNS = [
     ("calls", "seen", "seen INTEGER"),
     ("agents", "seen", "seen INTEGER"),
     ("activity_log", "seen", "seen INTEGER"),
+    ("sessions", "device", "device TEXT NOT NULL DEFAULT ''"),
 ]
 
 CHANGES_SCHEMA_SQL = """

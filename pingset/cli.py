@@ -1,4 +1,4 @@
-"""CLI entrypoint for Pingset (`pingset serve`)."""
+"""CLI entrypoint for Pingset (`pingset serve`, `pingset admin`)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,12 @@ import sys
 
 import uvicorn
 
-from pingset import __version__
+from pingset import __version__, people
+from pingset.accounts_here import Accounts, PingsetPeople
+from pingset.agents import AgentStore
 from pingset.app import create_app
+from pingset.config import load_settings
+from pingset.db import Database
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -47,7 +51,15 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["critical", "error", "warning", "info", "debug"],
         help="Uvicorn log level",
     )
+    people.add_command(sub)
     return parser
+
+
+def _admin(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    db = Database(settings.db_path)
+    accounts = Accounts(db, PingsetPeople(db, settings.media_dir), AgentStore(db), lambda: False)
+    return people.run_command(args, accounts.people, accounts.set_password)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -65,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
             log_level=args.log_level,
         )
         return 0
+    if args.command == "admin":
+        return _admin(args)
 
     parser.print_help()
     return 0

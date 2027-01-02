@@ -57,8 +57,8 @@ Messaging and calls do not need a third-party server in the middle. You run one 
 
 **Accounts and administration**
 
-- **Owner, admin, and member roles.** The first account registered on a fresh server becomes the owner; open registration then closes automatically unless enabled.
-- **Invite codes.** Create single-use, multi-use, or expiring invite codes under **Settings → Admin**, or toggle open registration when needed.
+- **Owner, admin, and member roles.** The first account registered on a fresh server owns it. Everybody after that is an ordinary member, and the owner says under **Settings → People** what each of them may use (see [Accounts](#accounts)).
+- **Invite codes.** Close registration under **Settings → Admin** and hand out single-use, multi-use, or expiring invite codes instead.
 - **Session and key revocation.** Sign out everywhere (`POST /api/v1/auth/logout-all`) or change your password to invalidate all active sessions, API keys, and previously signed media links.
 
 <table>
@@ -108,7 +108,7 @@ cd pingset/server && cp .env.example .env
 docker compose up -d --build
 ```
 
-4. Open `http://<server>:8850` (for example `http://100.64.0.1:8850` or `http://my-server:8850`) in your browser. Register the first account — it automatically becomes the server owner and closes public sign-ups. To add family or teammates, open **Settings → Admin** and generate an invite code.
+4. Open `http://<server>:8850` (for example `http://100.64.0.1:8850` or `http://my-server:8850`) in your browser. The first account you create is the admin. Family and teammates create their own on the same page; they start with chats and calls only, and you switch on the rest under **Settings → People**.
 
 If you prefer to start from a standalone `compose.yml`, the server container uses host networking (so it can reach local Ollama on `127.0.0.1:11434`) and a named volume for `/data`:
 
@@ -160,7 +160,10 @@ Edit `server/.env` (from [`server/.env.example`](server/.env.example)) and resta
 | `PINGSET_BIND` | `0.0.0.0` | Interface the server binds to inside the container |
 | `PINGSET_PORT` | `8850` | HTTP, WebSocket (`/api/v1/ws`), and MCP (`/mcp`) port |
 | `PINGSET_DATA` | `/data` | Directory for `pingset.db`, `secret.key`, uploaded media, and stickers |
-| `PINGSET_OPEN_REGISTRATION` | `false` | Set to `true` to allow sign-ups without an invite code after the owner exists |
+| `PINGSET_REGISTRATION` | `open` | `closed` lets nobody in without an invite code, whatever the switch in the app says |
+| `PINGSET_OPEN_REGISTRATION` | `true` | The older setting: `false` starts with registration closed, until an admin opens it under Settings → Admin |
+| `SSO_URL` | *(unset)* | The address of an OpenID Connect server. Shows the button "Continue with single sign-on" |
+| `SSO_CLIENT_ID`, `SSO_CLIENT_SECRET`, `SSO_NAME` | `pingset`, none, `single sign-on` | For another OpenID Connect server: the client you made there, and the name on the button |
 | `PINGSET_MAX_UPLOAD_MB` | `100` | Maximum single upload size in megabytes |
 | `PINGSET_OLLAMA_URL` | *(unset)* | Optional local Ollama base URL (for example `http://127.0.0.1:11434`) for chat summaries |
 | `PINGSET_OLLAMA_MODEL` | `qwen2.5:7b` | Ollama model name used when `PINGSET_OLLAMA_URL` is set |
@@ -168,6 +171,31 @@ Edit `server/.env` (from [`server/.env.example`](server/.env.example)) and resta
 | `PINGSET_TZ` | `UTC` | Time zone for time words (`today`, `yesterday`) and `changes` timestamps |
 | `NOTIFY_URL` | *(unset)* | Optional alert receiver base URL (`{NOTIFY_URL}/api/v1/alerts`); off when unset |
 | `NOTIFY_KEY` | *(unset)* | Bearer key (`post` scope) for `NOTIFY_URL` |
+
+## Accounts
+
+- The first account is the admin. Sign in and Create account both stay on the front page, and a new account never gets admin rights by itself.
+- Under **Settings → People** the admin says what each person may use, makes somebody an admin, gives out a new password, or switches an account off. The server refuses what is switched off, in the apps and for that person's keys and agents.
+
+| Right | What it allows | New people |
+|---|---|---|
+| Chats and calls | Messages, files and calls with people who wrote to them first, or whom they may find | yes |
+| Find people | See everybody here and start a chat with anybody | no |
+| Groups | Make groups and invite people they know | no |
+| Agent keys | Make agents and give programs a key to their own chats | no |
+| Chat summaries | Use the AI model this server is connected to | no |
+
+- Somebody without **Find people** sees only those who wrote to them or called them, and the agents shared with them. Groups they were invited to work as usual.
+- **Invite codes** let people in while registration is closed, and past waiting when an admin lets people in first. They give no extra rights.
+- **Single sign-on** works with any OpenID Connect server. People are recognised by that server's own id for them, never by their email alone: if an account with the same email is already here, its password is asked once to connect the two. Passwords keep working beside it. The address to write down there is `http://<server>:8850/api/v1/auth/sso/callback`.
+
+The same from the server:
+
+```bash
+docker compose -f server/docker-compose.yml exec api pingset admin list
+docker compose -f server/docker-compose.yml exec api pingset admin give mira@example.com      # this account owns the server now
+docker compose -f server/docker-compose.yml exec api pingset admin password mira@example.com  # a new password, shown once
+```
 
 ### Times, changes and alerts
 

@@ -103,8 +103,12 @@ export function renderAgentsView(container, ctx) {
           `<div class="empty-state">
             <div class="empty-icon">${icon('bot', 28)}</div>
             <div class="empty-title">No agents yet</div>
-            <div class="empty-sub">Agents are made in Settings → Agents and run by a program such as PingBuddy.</div>
-            <div class="empty-actions"><button class="btn" id="agents-open-settings">Open Settings → Agents</button></div>
+            ${
+              ctx.may('agents')
+                ? `<div class="empty-sub">Agents are made in Settings → Agents and run by a program such as PingBuddy.</div>
+            <div class="empty-actions"><button class="btn" id="agents-open-settings">Open Settings → Agents</button></div>`
+                : '<div class="empty-sub">Nobody here shares one with you.</div>'
+            }
           </div>`
         }
       </div>

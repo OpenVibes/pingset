@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from pingset.agents import AGENT_CAP, AGENT_STATES, PROFILE_MAX_BYTES, Card, card_fallback
 from pingset.auth import BOT_KEY_PREFIX, generate_bot_key, generate_media_salt, hash_token
 from pingset.bot_hub import RateLimiter
+from pingset.people import NO_ACCESS
 from pingset.db import Actor, iso_within, new_id, ts_to_utc_iso, utc_now, utc_now_iso
 
 if TYPE_CHECKING:
@@ -70,6 +71,7 @@ def register_agent_routes(
     app: FastAPI,
     service: PingsetService,
     get_principal: Callable[..., AuthPrincipal],
+    need_session: Callable[..., AuthPrincipal],
     extract_token: Callable[[Request], str],
 ) -> None:
     db = service.db
@@ -84,14 +86,15 @@ def register_agent_routes(
 
     def clean_allow_list(user_ids: list[str], owner_id: str) -> list[str]:
         cleaned = sorted(set(user_ids) - {owner_id})
+        findable = service.reach.findable(owner_id)
         for uid in cleaned:
             row = db.get_user_by_id(uid)
-            if row is None or row["kind"] != "person":
+            if row is None or row["kind"] != "person" or not findable(uid):
                 raise HTTPException(status_code=400, detail=f"Unknown person in allow-list: {uid}")
         return cleaned
 
-    def check_avatar(media_id: str) -> None:
-        if media_id and not db.fetchone("SELECT id FROM media WHERE id = ?", (media_id,)):
+    def check_avatar(media_id: str, owner_id: str) -> None:
+        if media_id and not service.reach.has_media(owner_id, media_id):
             raise HTTPException(status_code=404, detail="Avatar media not found")
 
     def owned_agent(agent_id: str, principal: AuthPrincipal) -> Any:
@@ -154,14 +157,14 @@ def register_agent_routes(
 
     @app.post("/api/v1/agents")
     def create_agent(
-        payload: CreateAgentRequest, principal: Any = Depends(get_principal)
+        payload: CreateAgentRequest, principal: Any = Depends(need_session)
     ) -> dict[str, Any]:
         uid = principal.user["id"]
         if agents.count_owned(uid) >= AGENT_CAP:
             raise HTTPException(status_code=400, detail=f"You can have at most {AGENT_CAP} agents")
         allow = clean_allow_list(payload.allow_user_ids, uid)
         if payload.avatar_media_id:
-            check_avatar(payload.avatar_media_id)
+            check_avatar(payload.avatar_media_id, principal.user["id"])
 
         agent_id = new_id("usr_")
         key = generate_bot_key()
@@ -232,7 +235,7 @@ def register_agent_routes(
             if user_row and payload.about != (user_row["about"] or ""):
                 notes.append("Updated description")
         if payload.avatar_media_id is not None:
-            check_avatar(payload.avatar_media_id)
+            check_avatar(payload.avatar_media_id, principal.user["id"])
             new_av = payload.avatar_media_id or None
             updates.append("avatar_media_id = ?")
             params.append(new_av)
@@ -275,7 +278,7 @@ def register_agent_routes(
         return {"agent": serialize_agent(agent_id, principal.user["id"])}
 
     @app.post("/api/v1/agents/{agent_id}/key")
-    def rotate_agent_key(agent_id: str, principal: Any = Depends(get_principal)) -> dict[str, Any]:
+    def rotate_agent_key(agent_id: str, principal: Any = Depends(need_session)) -> dict[str, Any]:
         row = owned_agent(agent_id, principal)
         key = generate_bot_key()
         now_ts = utc_now().timestamp()
@@ -300,7 +303,7 @@ def register_agent_routes(
         return {"key": key}
 
     @app.delete("/api/v1/agents/{agent_id}")
-    def disable_agent(agent_id: str, principal: Any = Depends(get_principal)) -> dict[str, Any]:
+    def disable_agent(agent_id: str, principal: Any = Depends(need_session)) -> dict[str, Any]:
         row = owned_agent(agent_id, principal)
         now_ts = utc_now().timestamp()
         now = ts_to_utc_iso(now_ts)
@@ -432,6 +435,7 @@ def register_agent_routes(
 
     @app.get("/api/v1/bot/updates")
     async def bot_updates(
+        request: Request,
         since: str | None = None,
         wait: int = Query(default=0, ge=0, le=30),
         bot: Any = Depends(get_bot),
@@ -439,6 +443,10 @@ def register_agent_routes(
         if since is not None and not since.isdigit():
             raise HTTPException(status_code=400, detail="Bad cursor")
         updates, cursor = await service.updates.poll(bot["user_id"], int(since or 0), wait)
+        if wait:  # the key may have been taken back, or its owner switched off, while this waited
+            get_bot(request)
+            if not service.reach.can(bot["user_id"], "chat"):
+                raise HTTPException(status_code=403, detail=NO_ACCESS)
         return {"updates": updates, "cursor": cursor}
 
     @app.get("/api/v1/bot/chats/{chat_id}/messages")

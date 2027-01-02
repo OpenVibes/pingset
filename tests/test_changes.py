@@ -17,6 +17,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pingset import timewords
+from accounts_setup import newcomers_get_all
+from pingset import access
 from pingset.app import create_app
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -79,6 +81,7 @@ def _register_people(client: TestClient, names: tuple[str, ...] = ("Ada", "Bob",
     )
     assert first.status_code == 200, first.text
     people = [first.json()]
+    newcomers_get_all(client, people[0]["token"])
     if len(names) > 1:
         inv = client.post(
             "/api/v1/admin/invites",
@@ -167,6 +170,10 @@ def test_old_answers_unchanged_after_migration(tmp_path: Path, monkeypatch: pyte
             assert r.status_code == 200, (label, r.text)
             got = r.json()
             expected = fixture["rest"][label]
+            if label == "ada_me":  # what the shared accounts added to it
+                added = {k: got["user"].pop(k) for k in set(got["user"]) - set(expected["user"]) - ADDED_TIME_KEYS}
+                features = [f.id for f in access.FEATURES]
+                assert added == {"name": "Ada", "admin": True, "features": features, "sso": False, "has_password": True}
             assert _strip_added_times(got, expected) == expected, f"REST drift on {label}"
 
         # Verify added timestamp fields actually exist on listed records
@@ -791,9 +798,11 @@ def test_filters_cursor_paging_and_no_op_silence(tmp_path: Path, monkeypatch: py
         advance(10)
         cal = client.post("/api/v1/calls", json={"chat_id": g["id"], "call_type": "voice"}, headers=_auth(ada["token"])).json()["call"]
         advance(10)
-        client.post(f"/api/v1/calls/{cal['id']}/end", headers=_auth(ada["token"]))
+        client.post(f"/api/v1/calls/{cal['id']}/end", headers=_auth(rw_key))
         advance(10)
-        ag = client.post("/api/v1/agents", json={"display_name": "Pilot"}, headers=_auth(rw_key)).json()["agent"]
+        # A new agent comes with a key, and a key can't make keys
+        assert client.post("/api/v1/agents", json={"display_name": "Pilot"}, headers=_auth(rw_key)).status_code == 403
+        ag = client.post("/api/v1/agents", json={"display_name": "Pilot"}, headers=_auth(ada["token"])).json()["agent"]
 
         # No-op edits/calls/DMs must NOT add changes
         count_before = len(client.get("/api/v1/changes", headers=_auth(ada["token"])).json()["changes"])

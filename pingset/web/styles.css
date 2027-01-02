@@ -282,6 +282,19 @@ button { cursor: pointer; }
 }
 .presence-dot.online { background: var(--success); }
 
+/* --- Signing in and People: the colours accounts.css uses --- */
+:root {
+  --acc-ink: var(--text);
+  --acc-muted: var(--text-muted);
+  --acc-line: var(--border-strong);
+  --acc-field: var(--bg);
+  --acc-panel: var(--surface);
+  --acc-main: var(--accent);
+  --acc-on-main: var(--accent-ink);
+  --acc-bad: #F87171;
+  --acc-r: var(--radius);
+}
+
 /* --- Auth Screen --- */
 .auth-root {
   height: 100%;
@@ -308,37 +321,6 @@ button { cursor: pointer; }
 .auth-brand h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
 .auth-brand p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-muted); }
 
-.auth-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  background: var(--bg);
-  padding: 4px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  margin-bottom: 16px;
-}
-.auth-tab {
-  padding: 7px 10px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  font-weight: 500;
-}
-.auth-tab.active { background: var(--elevated); color: var(--text); }
-
-.auth-error {
-  padding: 9px 11px;
-  border-radius: var(--radius);
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #FCA5A5;
-  font-size: 12.5px;
-  margin-bottom: 12px;
-}
-.auth-submit { margin-top: 4px; padding: 10px 14px; }
 .auth-footer {
   margin-top: 18px;
   padding-top: 14px;
